@@ -2,6 +2,8 @@ using UnityEngine;
 
 namespace Jhatpat
 {
+    public enum ProjectileKind { Chappal, Rocket }
+
     public class FallState
     {
         public float t, y, vy, sp;
@@ -17,7 +19,14 @@ namespace Jhatpat
 
         public float s, x, v, yaw, lean, st;
         public float tx;
-        public float down, ghost, boost, inv, itemAt, skill, think, bombT, bmp, hold;
+        public float down, ghost, boost, turboBoost, inv, itemAt, skill, think, bombT, bmp, hold;
+        public float reversed;      // Nimbu Mirchi Bhulaa flipped steering
+        public float kesariBlind;   // Kesari Pichkari splatter vision impairment
+        public int hitCombo;        // Chappal / Punch chained hit count
+        public float hitComboTimer;
+        public float punchCd;
+        public PowerupKind aiHeld;
+        public float aiUseT;
         public FallState fall;
     }
 
@@ -36,9 +45,12 @@ namespace Jhatpat
     public class PickupState
     {
         public float s, x;
+        public PowerupKind BaseKind;
         public PowerupKind Kind;
         public GameObject Root;
+        public MeshRenderer Renderer;
         public bool Off;
+        public float RespawnTimer;
     }
 
     public class ActiveItemState
@@ -52,6 +64,15 @@ namespace Jhatpat
     {
         public float s, x, y, vs, vx, vy;
         public RiderState By;
+    }
+
+    public class ProjectileState
+    {
+        public ProjectileKind Kind;
+        public float s, x, y, vs, vx, vy, life;
+        public RiderState By;
+        public RiderState Target;
+        public GameObject Root;
     }
 
     public class CrashState

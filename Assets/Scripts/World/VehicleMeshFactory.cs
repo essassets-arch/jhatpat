@@ -373,6 +373,44 @@ namespace Jhatpat
             return AttachActor("SutliBomb", a, null, null, false);
         }
 
+        public GameObject BuildChappal()
+        {
+            var a = new MeshBuilder();
+            // Crisp flying white & royal-blue rubber flip-flop
+            a.Add(Primitives.RoundedBox(0.32f, 0.07f, 0.66f, 0.03f), L(0, 0, 0), "#f4f8ff");
+            a.Add(Primitives.RoundedBox(0.24f, 0.08f, 0.56f, 0.02f), L(0, 0.01f, 0), "#1d7df2");
+            a.AddLimb(new Vector3(0f, 0.04f, -0.18f), new Vector3(-0.13f, 0.14f, 0.08f), 0.032f, "#0d5bd6");
+            a.AddLimb(new Vector3(0f, 0.04f, -0.18f), new Vector3( 0.13f, 0.14f, 0.08f), 0.032f, "#0d5bd6");
+            return AttachActor("HawaiChappal", a, null, null, true);
+        }
+
+        public GameObject BuildDiwaliRocket()
+        {
+            var a = new MeshBuilder();
+            var l = new MeshBuilder();
+            // Pointing forward (-Z mirrored to +Z in AttachActor)
+            a.Add(Primitives.Cylinder, L(0, 0, 0.0f, Mathf.PI * 0.5f, 0, 0, 0.14f, 0.72f, 0.14f), "#e6244b");
+            a.Add(Primitives.Cylinder, L(0, 0, -0.12f, Mathf.PI * 0.5f, 0, 0, 0.152f, 0.12f, 0.152f), "#ffd21f");
+            a.Add(Primitives.Cylinder, L(0, 0, 0.14f, Mathf.PI * 0.5f, 0, 0, 0.152f, 0.1f, 0.152f), "#ffd21f");
+            // Pointed cone nose forward
+            a.Add(Primitives.Cone, L(0, 0, -0.54f, -Mathf.PI * 0.5f, 0, 0, 0.2f, 0.42f, 0.2f), "#ffd21f");
+            // Bamboo tail stick
+            a.AddLimb(new Vector3(0, -0.05f, 0.35f), new Vector3(0, -0.05f, 1.35f), 0.024f, "#d4a562");
+            // Glowing thruster core
+            l.Add(Primitives.Sphere, L(0, 0, 0.4f, 0, 0, 0, 0.16f), "#ff9a2a");
+            return AttachActor("DiwaliRocket", a, l, null, true);
+        }
+
+        public GameObject BuildBeltWhip()
+        {
+            var a = new MeshBuilder();
+            var l = new MeshBuilder();
+            // Sweeping glowing leather arc around the scooter
+            a.Add(Primitives.BuildTorus(2.8f, 0.08f, 6, 28, Mathf.PI * 1.15f), L(0, 1.15f, 0, Mathf.PI * 0.5f, -Mathf.PI * 0.55f, 0), "#783818");
+            l.Add(Primitives.BuildTorus(2.92f, 0.05f, 6, 28, Mathf.PI * 1.15f), L(0, 1.15f, 0, Mathf.PI * 0.5f, -Mathf.PI * 0.55f, 0), "#ffd21f");
+            return AttachActor("BeltWhipFx", a, l, null, false);
+        }
+
         public GameObject BuildHead(int crewIndex)
         {
             var f = JhatpatConfig.Crews[crewIndex];

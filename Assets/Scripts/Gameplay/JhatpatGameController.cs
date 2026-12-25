@@ -8,10 +8,12 @@ using UnityEngine.Rendering.Universal;
 namespace Jhatpat
 {
     /// <summary>
-    /// Authoritative 1-to-1 runtime controller for Jhatpat Rush.
-    /// Drives the race world, scooter physics, 5 rival AI riders, streaming Bengaluru city,
-    /// traffic & cows, powerups, Sutli bomb, URP lighting/post-processing, comic poster stage,
-    /// synthesized audio, and full UI.
+    /// Authoritative runtime controller for Jhatpat Rush.
+    /// Drives the Bengaluru 3D race world across 8 routes & 6 Deathmatch areas,
+    /// scooter physics with Drift & Reverse, 5 rival AI riders, all 9 playable powerups & traps
+    /// (Garam Chai, Turbo Dhuan, Baap Ka Belt, Hawai Chappal, Sutli Bomb, Kesari Pichkari,
+    /// Nimbu Mirchi, Papa ki Pari, Diwali ki Rocket), empty-hand melee punch, 41-WAV MediaPack,
+    /// URP post-processing, comic poster stage, and full uGUI.
     /// </summary>
     public class JhatpatGameController : MonoBehaviour
     {
@@ -31,7 +33,7 @@ namespace Jhatpat
         public ParticlePool Particles { get; private set; }
         public MinimapRenderer Minimap { get; private set; }
 
-        // World roots
+        // World roots & dynamic props
         private GameObject _raceRoot;
         private GameObject _skyRoot;
         private GameObject _deliveryGate;
@@ -40,7 +42,9 @@ namespace Jhatpat
         private GameObject _goalBeam;
         private GameObject _bombObj;
         private GameObject _bombRing;
+        private GameObject _beltFxObj;
         private Transform[] _arcDots;
+        private readonly List<ProjectileState> _projectiles = new List<ProjectileState>(8);
 
         // Actors
         public RiderState[] Riders { get; private set; }
@@ -55,7 +59,7 @@ namespace Jhatpat
         public JhatpatSetupData Setup = new JhatpatSetupData();
         public string MyName { get; private set; } = "Rider";
 
-        // Game state (matching original globals)
+        // Game state
         public GameModeState Mode { get; private set; } = GameModeState.Menu;
         public bool SetupOpen { get; private set; }
         public bool Paused { get; private set; }
@@ -76,10 +80,27 @@ namespace Jhatpat
         public float Elapsed { get; private set; }
         public int Crashes { get; private set; }
 
+        // Active status effects on Player (public getters for clean verification/UI)
+        public float GhostTimer => _ghost;
+        public float ReversedTimer => _reversed;
+        public float KesariSplatTimer => _kesariSplat;
+        public float ChaiBoostTimer => _chaiBoost;
+        public float TurboBoostTimer => _turboBoost;
+        public int ActiveProjectilesCount => _projectiles.Count;
+
+        public float MatchDurationSec => JhatpatConfig.MatchLengthSeconds[Mathf.Clamp(Setup.matchLenIdx, 0, JhatpatConfig.MatchLengthSeconds.Length - 1)];
+        public float HoldLimitSec => Setup.keep ? JhatpatConfig.DM_HOLD_SEC : JhatpatConfig.RACE_HOLD_SEC;
+        public float EffectDurationSec => Setup.keep ? JhatpatConfig.DM_EFFECT_SEC : JhatpatConfig.RACE_EFFECT_SEC;
+
         private float _time;
         private float _cd;
         private float _ghost;
-        private float _boost;
+        private float _chaiBoost;
+        private float _turboBoost;
+        private float _reversed;
+        private float _kesariSplat;
+        private float _kesariMax = 5f;
+        private float _beltFxTimer;
         private float _inv;
         private float _stealCd;
         private float _skid;
@@ -93,9 +114,9 @@ namespace Jhatpat
         private float _fps = 60f;
         private bool _win;
         private bool _finalStretchSpoken;
-        private int _banterIdx;
         private BombState _bomb;
         private CrashState _crash;
+        private RiderState _winnerRef;
 
         // Camera smooth state
         private Vector3 _camP, _camL;
@@ -103,7 +124,7 @@ namespace Jhatpat
         private Vector3 _boomPosWS;
 
         // Input state (Keyboard + Touch)
-        private bool _inUp, _inDn, _inL, _inR, _inSpace;
+        private bool _inUp, _inDn, _inL, _inR, _inSpace, _inShift;
         private bool _touchL, _touchR, _touchDn, _touchSpace;
 
         // URP Post-processing overrides
@@ -142,17 +163,17 @@ namespace Jhatpat
             BuildSkyAndHorizon();
             BuildActors();
             BuildParcelAndBeams();
-            BuildBombAndArc();
+            BuildWeaponsAndArc();
 
             Poster = new PosterStageController();
             Poster.Init(Mats, Factory, _parcelObj);
 
-            // Render 6 crew portraits and 3 route previews
             CrewPortraits = Poster.RenderCrewPortraits(Factory);
-            RoutePreviews = new Texture2D[3];
-            for (int i = 0; i < 3; i++) RoutePreviews[i] = RoutePreviewRenderer.RenderRoute(Route, i);
+            RoutePreviews = new Texture2D[JhatpatConfig.Routes.Length];
+            for (int i = 0; i < RoutePreviews.Length; i++)
+                RoutePreviews[i] = RoutePreviewRenderer.RenderRoute(Route, i);
 
-            TouchMode = Application.isMobilePlatform || Touchscreen.current != null && Keyboard.current == null;
+            TouchMode = Application.isMobilePlatform || (Touchscreen.current != null && Keyboard.current == null);
 
             if (AudioSynth == null) AudioSynth = GetComponent<JhatpatAudioSynth>() ?? gameObject.AddComponent<JhatpatAudioSynth>();
             if (MediaPack == null) MediaPack = GetComponent<JhatpatMediaPackLoader>() ?? gameObject.AddComponent<JhatpatMediaPackLoader>();
@@ -201,7 +222,6 @@ namespace Jhatpat
             _skyRoot = new GameObject("SkyRig");
             _skyRoot.transform.SetParent(_raceRoot.transform, false);
 
-            // Sky dome sphere (radius 1300)
             var dome = new GameObject("SkyDome");
             dome.transform.SetParent(_skyRoot.transform, false);
             var sm = new MeshBuilder();
@@ -209,12 +229,10 @@ namespace Jhatpat
             dome.AddComponent<MeshFilter>().sharedMesh = sm.ToMesh(false);
             dome.AddComponent<MeshRenderer>().sharedMaterial = Mats.Sky;
 
-            // Far skyline open cylinder (radius 900, height 260, centered at y=112)
             var cyl = new GameObject("Skyline");
             cyl.transform.SetParent(_skyRoot.transform, false);
             cyl.transform.localPosition = new Vector3(0f, 112f, 0f);
             var cm = new MeshBuilder();
-            // Flip inside-out so it renders from inside
             cm.Add(Primitives.BuildCylinder(900f, 900f, 260f, 48, true), Matrix4x4.Scale(new Vector3(-1f, 1f, 1f)), Color.white);
             cyl.AddComponent<MeshFilter>().sharedMesh = cm.ToMesh(false);
             cyl.AddComponent<MeshRenderer>().sharedMaterial = Mats.Skyline;
@@ -225,7 +243,6 @@ namespace Jhatpat
             var actorsParent = new GameObject("Actors").transform;
             actorsParent.SetParent(_raceRoot.transform, false);
 
-            // 6 Crew scooter rigs
             _crewRigs = new BikeRig[6];
             Riders = new RiderState[6];
             for (int i = 0; i < 6; i++)
@@ -243,7 +260,6 @@ namespace Jhatpat
                 };
             }
 
-            // 18 Streaming traffic vehicles
             _traffic = new TrafficState[JhatpatConfig.TrafficOrder.Length];
             for (int i = 0; i < _traffic.Length; i++)
             {
@@ -270,7 +286,6 @@ namespace Jhatpat
                 };
             }
 
-            // 5 Street cows
             _cows = new TrafficState[JhatpatConfig.CowS.Length];
             for (int i = 0; i < _cows.Length; i++)
             {
@@ -288,22 +303,27 @@ namespace Jhatpat
             _allObstacles.AddRange(_traffic);
             _allObstacles.AddRange(_cows);
 
-            // 16 x 4 = 64 world pickup sprites (camera-facing quads)
+            // World pickup & Nimbu trap billboards across all 24 rows
             var pickParent = new GameObject("Pickups").transform;
             pickParent.SetParent(_raceRoot.transform, false);
-            var plist = new List<PickupState>(64);
+            var plist = new List<PickupState>(96);
             var quadMesh = new MeshBuilder().Add(Primitives.Quad, Matrix4x4.identity, Color.white).ToMesh(false);
 
-            foreach (var (s, kind) in JhatpatConfig.PickupRows)
+            for (int rowIdx = 0; rowIdx < JhatpatConfig.PickupRows.Length; rowIdx++)
             {
-                foreach (float x in JhatpatConfig.PickupLanes)
+                var (s, kind) = JhatpatConfig.PickupRows[rowIdx];
+                // For Nimbu Mirchi road traps, leave 2 lanes open so players can always dodge fairly!
+                for (int li = 0; li < JhatpatConfig.PickupLanes.Length; li++)
                 {
+                    if (kind == PowerupKind.Nimbu && ((li + rowIdx) & 1) == 0) continue;
+                    float x = JhatpatConfig.PickupLanes[li];
                     var pgo = new GameObject($"Pickup_{kind}_{s}_{x}");
                     pgo.transform.SetParent(pickParent, false);
-                    pgo.transform.localScale = Vector3.one * 1.7f;
+                    pgo.transform.localScale = Vector3.one * (kind == PowerupKind.Nimbu ? 1.55f : 1.72f);
                     pgo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
-                    pgo.AddComponent<MeshRenderer>().sharedMaterial = Mats.PickupMats[kind];
-                    plist.Add(new PickupState { s = s, x = x, Kind = kind, Root = pgo });
+                    var mr = pgo.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = Mats.PickupMats[kind];
+                    plist.Add(new PickupState { s = s, x = x, BaseKind = kind, Kind = kind, Root = pgo, Renderer = mr });
                 }
             }
             _pickups = plist.ToArray();
@@ -329,16 +349,19 @@ namespace Jhatpat
             _goalBeam   = MakeBeam("GoalBeam",   Mats.GoalBeam,   6.0f, 60f);
         }
 
-        private void BuildBombAndArc()
+        private void BuildWeaponsAndArc()
         {
             _bombObj = Factory.BuildBomb();
             _bombObj.transform.SetParent(_raceRoot.transform, false);
             _bombObj.SetActive(false);
 
-            // 24 aiming arc dots
+            _beltFxObj = Factory.BuildBeltWhip();
+            _beltFxObj.transform.SetParent(_raceRoot.transform, false);
+            _beltFxObj.SetActive(false);
+
             var arcRoot = new GameObject("BombArc");
             arcRoot.transform.SetParent(_raceRoot.transform, false);
-            var dotMesh = new MeshBuilder().Add(Primitives.BuildSphere(0.14f, 8, 6), Matrix4x4.identity, Color.white).ToMesh(false);
+            var dotMesh = new MeshBuilder().Add(Primitives.BuildSphere(0.15f, 8, 6), Matrix4x4.identity, Color.white).ToMesh(false);
             _arcDots = new Transform[24];
             for (int i = 0; i < 24; i++)
             {
@@ -350,7 +373,6 @@ namespace Jhatpat
                 _arcDots[i] = d.transform;
             }
 
-            // Landing ring (4.6 to 5.2 radius)
             _bombRing = new GameObject("BombRing");
             _bombRing.transform.SetParent(_raceRoot.transform, false);
             var rm = BuildRingMesh(4.6f, 5.2f, 40);
@@ -402,7 +424,9 @@ namespace Jhatpat
             Setup.name = (Setup.name ?? "").Length > 14 ? Setup.name.Substring(0, 14) : (Setup.name ?? "");
             Setup.brand = Mathf.Clamp(Setup.brand, 0, 5);
             Setup.day = Setup.day != 0 ? 1 : 0;
-            Setup.route = Mathf.Clamp(Setup.route, 0, 2);
+            Setup.route = Mathf.Clamp(Setup.route, 0, JhatpatConfig.Routes.Length - 1);
+            Setup.arena = Mathf.Clamp(Setup.arena, 0, JhatpatConfig.Arenas.Length - 1);
+            Setup.matchLenIdx = Mathf.Clamp(Setup.matchLenIdx, 0, JhatpatConfig.MatchLengthSeconds.Length - 1);
             MyName = string.IsNullOrWhiteSpace(Setup.name) ? "Rider" : Setup.name.Trim();
         }
 
@@ -427,11 +451,12 @@ namespace Jhatpat
 
         public void ApplySetup()
         {
-            var rDef = JhatpatConfig.Routes[Setup.route];
+            int activeRouteIdx = Setup.keep ? (Setup.arena % JhatpatConfig.Routes.Length) : Setup.route;
+            var rDef = JhatpatConfig.Routes[activeRouteIdx];
             GoalS = Setup.keep ? JhatpatConfig.SEND - 80f : rDef.Goal;
-            ParcelDefaultS = Setup.keep ? 320f : rDef.Parcel;
+            ParcelDefaultS = Setup.keep ? 260f : rDef.Parcel;
 
-            Route.LayRoute(Setup.route);
+            Route.LayRoute(activeRouteIdx);
             City.Clear();
 
             if (_deliveryGate != null) Destroy(_deliveryGate);
@@ -466,15 +491,25 @@ namespace Jhatpat
             UI?.SetVignetteAlpha(isDay ? 0.25f : 1f);
         }
 
+        private void ClearProjectiles()
+        {
+            for (int i = 0; i < _projectiles.Count; i++)
+                if (_projectiles[i].Root != null) Destroy(_projectiles[i].Root);
+            _projectiles.Clear();
+        }
+
         private void ResetRace()
         {
+            ClearProjectiles();
             Vector2[] grid = { new Vector2(0, 2), new Vector2(-5.4f, 3), new Vector2(5.4f, 3), new Vector2(-6, -4), new Vector2(6, -4), new Vector2(0, -9) };
             for (int i = 0; i < Riders.Length; i++)
             {
                 var r = Riders[i];
                 r.x = grid[i].x; r.s = grid[i].y; r.v = 0f; r.yaw = 0f; r.lean = 0f; r.st = 0f;
-                r.tx = grid[i].x; r.down = 0f; r.ghost = 0f; r.boost = 0f; r.inv = 0f; r.itemAt = 0f;
-                r.skill = 0.94f + i * 0.017f; r.think = 0f; r.bombT = 0f; r.bmp = 0f; r.hold = 0f;
+                r.tx = grid[i].x; r.down = 0f; r.ghost = 0f; r.boost = 0f; r.turboBoost = 0f; r.inv = 0f;
+                r.itemAt = 0f; r.skill = 0.94f + i * 0.017f; r.think = 0f; r.bombT = 0f; r.bmp = 0f; r.hold = 0f;
+                r.reversed = 0f; r.kesariBlind = 0f; r.hitCombo = 0; r.hitComboTimer = 0f; r.punchCd = 0f;
+                r.aiHeld = PowerupKind.None; r.aiUseT = 0f;
                 r.fall = null;
                 r.Rig.SwapMaterial(null);
                 RestBike(r);
@@ -492,10 +527,25 @@ namespace Jhatpat
                 _cows[i].s = _cows[i].s0;
                 _cows[i].x = _cows[i].x0;
             }
-            for (int i = 0; i < _pickups.Length; i++) _pickups[i].Off = false;
+
+            // Configure pickups: in Deathmatch, replace Chai/Turbo boosts with combat weapons!
+            PowerupKind[] dmSubs = { PowerupKind.Belt, PowerupKind.Chappal, PowerupKind.Kesari, PowerupKind.Rocket, PowerupKind.Bomb };
+            for (int i = 0; i < _pickups.Length; i++)
+            {
+                var p = _pickups[i];
+                p.Off = false;
+                p.RespawnTimer = 0f;
+                if (Setup.keep && (p.BaseKind == PowerupKind.Chai || p.BaseKind == PowerupKind.Turbo))
+                    p.Kind = dmSubs[i % dmSubs.Length];
+                else
+                    p.Kind = p.BaseKind;
+                if (p.Renderer != null && Mats.PickupMats.TryGetValue(p.Kind, out var mat))
+                    p.Renderer.sharedMaterial = mat;
+            }
 
             CurrentItem = null;
-            _ghost = _boost = _inv = _stealCd = Elapsed = _shake = _boomV = 0f;
+            _ghost = _chaiBoost = _turboBoost = _reversed = _kesariSplat = _beltFxTimer = 0f;
+            _inv = _stealCd = Elapsed = _shake = _boomV = 0f;
             _finalStretchSpoken = false;
             Crashes = 0;
             Carrier = null;
@@ -507,6 +557,7 @@ namespace Jhatpat
             ParcelX = 0f;
 
             _bombObj.SetActive(false);
+            _beltFxObj.SetActive(false);
             _bombRing.SetActive(false);
             foreach (var d in _arcDots) d.gameObject.SetActive(false);
             Particles.Clear();
@@ -526,7 +577,7 @@ namespace Jhatpat
 
         private void SpawnTraffic(TrafficState c, float? ahead = null)
         {
-            if (!Setup.trafOn) { c.s = -9999f; c.v = 0f; c.dir = 1; return; }
+            if (!Setup.trafOn || Setup.keep) { c.s = -9999f; c.v = 0f; c.dir = 1; return; }
             bool opp = UnityEngine.Random.value < 0.5f;
             float far = ahead ?? (210f + UnityEngine.Random.value * 150f);
             c.dir = opp ? -1 : 1;
@@ -582,12 +633,25 @@ namespace Jhatpat
             UI.ShowSetup();
         }
 
-        public void CloseSetup()
+        public void CloseSetup() => EnterMenu();
+
+        /// <summary>Starts the race, showing the one-time Powerups quick tutorial card on the player's very first race.</summary>
+        public void StartRace()
         {
-            EnterMenu();
+            if (PlayerPrefs.GetInt("jhatpat-tut-seen", 0) == 0 && UI != null && Mode != GameModeState.Race && Mode != GameModeState.End)
+            {
+                UI.ShowTutorialModal(() =>
+                {
+                    PlayerPrefs.SetInt("jhatpat-tut-seen", 1);
+                    PlayerPrefs.Save();
+                    StartRaceNow();
+                });
+                return;
+            }
+            StartRaceNow();
         }
 
-        public void StartRace()
+        public void StartRaceNow()
         {
             SaveSetup();
             SetupOpen = false;
@@ -606,8 +670,8 @@ namespace Jhatpat
             MainCamera.enabled = true;
 
             string title = Setup.keep
-                ? "Grab the parcel and hold it longer than anyone else."
-                : $"Pick up the parcel before other riders and deliver at {JhatpatConfig.Routes[Setup.route].Dest}.";
+                ? $"Deathmatch in {JhatpatConfig.Arenas[Setup.arena]}! Hold the parcel longest."
+                : $"Grab the parcel first and deliver to {JhatpatConfig.Routes[Setup.route].Dest}!";
             string sub = $"Distance to parcel is <b>{Mathf.RoundToInt(ParcelDefaultS)} m</b>";
 
             UI.ShowRaceHud(TouchMode);
@@ -653,31 +717,10 @@ namespace Jhatpat
             UI?.RefreshPauseLabels();
         }
 
-        public void CycleCamera()
-        {
-            CamMode = (CamMode + 1) % 3;
-            UI?.RefreshPauseLabels();
-        }
-
-        public void CycleZoom()
-        {
-            ZoomIdx = (ZoomIdx + 1) % 3;
-            UI?.RefreshPauseLabels();
-        }
-
-        public void ToggleGlow()
-        {
-            GlowOn = !GlowOn;
-            if (_bloom != null) _bloom.active = GlowOn;
-            UI?.RefreshPauseLabels();
-        }
-
-        public void ToggleStats()
-        {
-            StatsOn = !StatsOn;
-            UI?.SetStatsVisible(StatsOn);
-            UI?.RefreshPauseLabels();
-        }
+        public void CycleCamera() { CamMode = (CamMode + 1) % 3; UI?.RefreshPauseLabels(); }
+        public void CycleZoom() { ZoomIdx = (ZoomIdx + 1) % 3; UI?.RefreshPauseLabels(); }
+        public void ToggleGlow() { GlowOn = !GlowOn; if (_bloom != null) _bloom.active = GlowOn; UI?.RefreshPauseLabels(); }
+        public void ToggleStats() { StatsOn = !StatsOn; UI?.SetStatsVisible(StatsOn); UI?.RefreshPauseLabels(); }
 
         public void HonkHorn()
         {
@@ -692,15 +735,18 @@ namespace Jhatpat
                 case "l": _touchL = down; break;
                 case "r": _touchR = down; break;
                 case "dn": _touchDn = down; break;
+                case "punch":
+                    if (down && Mode == GameModeState.Race && _crash == null) DoMeleePunch();
+                    break;
                 case "space":
-                    if (down && !_touchSpace) UseItem(true);
-                    else if (!down && _touchSpace) UseItem(false);
+                    if (down && !_touchSpace) HandleActionPress(true);
+                    else if (!down && _touchSpace) HandleActionPress(false);
                     _touchSpace = down;
                     break;
             }
         }
 
-        /* ==================== Powerups, Bomb & Parcel ==================== */
+        /* ==================== All 9 Powerups, Combat, Projectiles & Traps ==================== */
 
         private void ShowTopBanner(string boldTitle, string subtitle, PowerupKind? itemIcon, float dur)
         {
@@ -716,41 +762,104 @@ namespace Jhatpat
 
         public void GiveItem(PowerupKind kind)
         {
-            var def = JhatpatConfig.Items[kind];
-            if (kind == PowerupKind.Wings)
+            if (!JhatpatConfig.Items.TryGetValue(kind, out var def)) return;
+            float effDur = EffectDurationSec;
+
+            // 1. Road Trap: Nimbu Mirchi
+            if (kind == PowerupKind.Nimbu)
             {
-                _ghost = def.Duration;
-                Me.Rig.SwapMaterial(Mats.Ghost);
-                CurrentItem = new ActiveItemState { Kind = kind, TimeLeft = _ghost, MaxTime = _ghost };
-            }
-            else
-            {
-                CurrentItem = new ActiveItemState { Kind = kind, TimeLeft = def.Duration, MaxTime = def.Duration };
+                if (_ghost > 0f)
+                {
+                    ShowShout("PARI IMMUNE!", 1.2f);
+                    Particles.Puff(Route.Pos(Me.s, Me.x, 1.2f), 16, new[] { "#7fffd4", "#ffffff" }, 6f, 0.3f, 0.5f);
+                    return;
+                }
+                _reversed = effDur;
+                _shake = Mathf.Max(_shake, 0.55f);
+                ShowTopBanner("Nimbu Mirchi — Bhulaa!", $"Steering flipped for {effDur:0} seconds!", kind, 2.8f);
+                ShowShout("BHULAA! STEERING FLIPPED!", 2f);
+                UI?.SetReversedFx(true, _reversed);
+                UI?.TriggerImpactFlash(new Color(0.75f, 0.2f, 1f, 0.45f));
+                MediaPack?.PlayDialogue("nimbu_mirchi", true);
+                AudioSynth.PlayTone(260f, 0.35f, "sawtooth", 0.14f, 140f);
+                return;
             }
 
-            ShowTopBanner(def.Name, TouchMode ? def.DescTouch : def.DescDesktop, kind, 3.2f);
+            // 2. Instant Boost: Garam Chai (+25 km/h)
+            if (kind == PowerupKind.Chai)
+            {
+                _chaiBoost = effDur;
+                ShowTopBanner(def.Name, "+25 km/h speed boost!", kind, 2.6f);
+                if (MediaPack == null || !MediaPack.PlaySfx("kaapi_boost", 0.95f))
+                    AudioSynth.PlayTone(260f, 0.45f, "sawtooth", 0.1f, 640f);
+                MediaPack?.PlayDialogue("garam_chai", true);
+                Particles.Puff(Route.Pos(Me.s - 0.6f, Me.x, 0.7f), 20, new[] { "#ffb347", "#ffe9b8", "#ffffff" }, 8f, 0.35f, 0.6f);
+                return;
+            }
+
+            // 3. Instant Mega Boost: Turbo Dhuan (+35 km/h)
+            if (kind == PowerupKind.Turbo)
+            {
+                _turboBoost = effDur;
+                ShowTopBanner(def.Name, "+35 km/h mega boost!", kind, 2.8f);
+                if (MediaPack == null || !MediaPack.PlaySfx("kaapi_boost", 1f))
+                    AudioSynth.PlayTone(220f, 0.6f, "sawtooth", 0.12f, 760f);
+                MediaPack?.PlayDialogue(UnityEngine.Random.value < 0.6f ? "sutta_boost" : "filter_kaapi", true);
+                Particles.Puff(Route.Pos(Me.s - 0.8f, Me.x, 0.7f), 28, new[] { "#ff5a1f", "#ffd21f", "#ffffff" }, 10f, 0.42f, 0.75f);
+                return;
+            }
+
+            // 4. Instant Total Immunity: Papa ki Pari (Wings)
+            if (kind == PowerupKind.Wings)
+            {
+                _ghost = effDur;
+                _reversed = 0f;
+                _kesariSplat = 0f;
+                UI?.SetReversedFx(false, 0f);
+                UI?.SetKesariSplatterAlpha(0f);
+                Me.Rig.SwapMaterial(Mats.Ghost);
+                if (CurrentItem == null)
+                {
+                    CurrentItem = new ActiveItemState { Kind = PowerupKind.Wings, TimeLeft = _ghost, MaxTime = _ghost };
+                    UI?.SetPowerupSlot(PowerupKind.Wings, 1f);
+                }
+                ShowTopBanner(def.Name, "Total immunity! Ride straight through traffic & attacks", kind, 3.0f);
+                if (MediaPack == null || !MediaPack.PlaySfx("pari_activate", 0.9f))
+                    AudioSynth.PlayTone(660f, 0.3f, "triangle", 0.12f, 1320f);
+                MediaPack?.PlayDialogue("papa_ki_pari", true);
+                return;
+            }
+
+            // 5. Held Weapons (Belt, Chappal, Bomb, Kesari, Rocket) — 6s Race / 2s Deathmatch
+            float holdSec = HoldLimitSec;
+            CurrentItem = new ActiveItemState { Kind = kind, TimeLeft = holdSec, MaxTime = holdSec };
+            _aim = -1f;
+            HideAimVisuals();
+
+            ShowTopBanner(def.Name, TouchMode ? def.DescTouch : def.DescDesktop, kind, 2.8f);
             UI?.SetPowerupSlot(kind, 1f);
+
             if (MediaPack == null || !MediaPack.PlaySfx("powerup_pickup", 0.9f))
             {
                 float[] notes = { 660f, 880f, 1320f };
                 for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.12f, "triangle", 0.12f, notes[i], i * 0.06f);
             }
-            if (MediaPack != null)
+            string dlgId = kind switch
             {
-                if (kind == PowerupKind.Wings)
-                {
-                    MediaPack.PlaySfx("pari_activate", 0.85f);
-                    MediaPack.PlayDialogue("papa_ki_pari", true);
-                }
-                else if (kind == PowerupKind.Bomb)
-                {
-                    MediaPack.PlayDialogue(UnityEngine.Random.value < 0.7f ? "sutli_bomb" : "diwali_rocket", true);
-                }
-                else if (kind == PowerupKind.Kaapi)
-                {
-                    MediaPack.PlayDialogue(UnityEngine.Random.value < 0.65f ? "filter_kaapi" : "garam_chai", true);
-                }
-            }
+                PowerupKind.Belt => "baap_ka_belt",
+                PowerupKind.Chappal => "hawai_chappal",
+                PowerupKind.Bomb => "sutli_bomb",
+                PowerupKind.Kesari => "kesari_pichkari",
+                PowerupKind.Rocket => "diwali_rocket",
+                _ => null
+            };
+            if (!string.IsNullOrEmpty(dlgId)) MediaPack?.PlayDialogue(dlgId, true);
+        }
+
+        private void HideAimVisuals()
+        {
+            _bombRing.SetActive(false);
+            foreach (var d in _arcDots) d.gameObject.SetActive(false);
         }
 
         private void DropItem()
@@ -758,40 +867,310 @@ namespace Jhatpat
             CurrentItem = null;
             UI?.SetPowerupSlot(PowerupKind.None, 0f);
             _aim = -1f;
-            _bombRing.SetActive(false);
-            foreach (var d in _arcDots) d.gameObject.SetActive(false);
+            HideAimVisuals();
         }
 
-        public void UseItem(bool down)
+        public void HandleActionPress(bool down)
         {
-            if (Mode != GameModeState.Race || _crash != null || CurrentItem == null) return;
-            if (CurrentItem.Kind == PowerupKind.Kaapi && down)
+            if (Mode != GameModeState.Race || _crash != null) return;
+
+            // Empty hands (or Wings active with no weapon): Punch!
+            if (CurrentItem == null || CurrentItem.Kind == PowerupKind.Wings)
             {
-                _boost = 3.2f;
-                DropItem();
-                if (MediaPack == null || !MediaPack.PlaySfx("kaapi_boost", 1f))
-                {
-                    AudioSynth.PlayNoise(0.7f, 1400f, 0.2f);
-                    AudioSynth.PlayTone(200f, 0.6f, "sawtooth", 0.08f, 700f);
-                }
-                MediaPack?.PlayDialogue("sutta_boost", false);
+                if (down) DoMeleePunch();
+                return;
             }
-            else if (CurrentItem.Kind == PowerupKind.Bomb)
+
+            switch (CurrentItem.Kind)
             {
-                if (down) _aim = 0f;
-                else if (_aim >= 0f)
-                {
-                    ThrowBomb(Me, AimRange(), null);
-                    DropItem();
-                }
+                case PowerupKind.Belt:
+                    if (down)
+                    {
+                        UseBeltWhip(Me);
+                        DropItem();
+                    }
+                    break;
+
+                case PowerupKind.Kesari:
+                    if (down)
+                    {
+                        UseKesariPichkari(Me);
+                        DropItem();
+                    }
+                    break;
+
+                case PowerupKind.Rocket:
+                    if (down)
+                    {
+                        LaunchDiwaliRocket(Me);
+                        DropItem();
+                    }
+                    break;
+
+                case PowerupKind.Chappal:
+                    if (down) _aim = 0f;
+                    else if (_aim >= 0f)
+                    {
+                        if (_aim < 0.22f) UseChappalSwing(Me);
+                        else ThrowChappal(Me, ChappalRange());
+                        DropItem();
+                    }
+                    break;
+
+                case PowerupKind.Bomb:
+                    if (down) _aim = 0f;
+                    else if (_aim >= 0f)
+                    {
+                        ThrowBomb(Me, BombAimRange(), null);
+                        DropItem();
+                    }
+                    break;
             }
         }
 
-        private float AimRange() => 14f + Mathf.Min(_aim, 1.3f) / 1.3f * 42f;
+        private float BombAimRange() => 16f + Mathf.Min(_aim, 1.5f) / 1.5f * 134f; // up to 150m!
+        private float ChappalRange() => 16f + Mathf.Min(_aim, 1.0f) * 52f;          // up to 68m!
+
+        /* ---------- Melee & Weapon Actions ---------- */
+
+        public void DoMeleePunch()
+        {
+            if (Me.punchCd > 0f) return;
+            Me.punchCd = 0.55f;
+            AudioSynth.PlayNoise(0.08f, 1800f, 0.22f);
+            Particles.Puff(Route.Pos(Me.s + 1.1f, Me.x, 1.3f), 8, new[] { "#ffffff", "#ffd21f" }, 5f, 0.22f, 0.28f);
+
+            RiderState hit = FindNearestRival(Me, 3.6f, 2.4f);
+            if (hit != null && hit.ghost <= 0f)
+            {
+                ApplyMeleeHit(hit, Me, knockImmediately: Setup.keep, shoutText: "PUNCHED " + hit.Name + "!", sfxId: "chappal_slap");
+            }
+        }
+
+        private void UseBeltWhip(RiderState attacker)
+        {
+            if (attacker == Me)
+            {
+                _beltFxTimer = 0.36f;
+                _beltFxObj.SetActive(true);
+                _shake = Mathf.Max(_shake, 0.45f);
+                UI?.TriggerImpactFlash(new Color(1f, 0.72f, 0.18f, 0.3f));
+                if (MediaPack == null || !MediaPack.PlaySfx("belt_whip", 1f))
+                    AudioSynth.PlayNoise(0.2f, 2400f, 0.35f);
+            }
+            Particles.Puff(Route.Pos(attacker.s, attacker.x, 1.2f), 28, new[] { "#ffd21f", "#f5a623", "#ffffff" }, 12f, 0.32f, 0.45f);
+
+            // Extra wide reach: hits rivals AND nearby traffic/NPCs!
+            foreach (var r in Riders)
+            {
+                if (r == attacker || r.down > 0f) continue;
+                bool immune = r == Me ? (_ghost > 0f || _inv > 0f) : (r.ghost > 0f);
+                if (!immune && Mathf.Abs(r.s - attacker.s) < 6.4f && Mathf.Abs(r.x - attacker.x) < 4.5f)
+                {
+                    if (r == Me) TriggerWreck(null, "Belted by " + attacker.Name + "!");
+                    else KnockRival(r, attacker, "BELTED " + r.Name + "!");
+                }
+            }
+            foreach (var c in _allObstacles)
+            {
+                if (c.Kind != "cow" && c.hit <= 0f && Mathf.Abs(c.s - attacker.s) < 6.8f && Mathf.Abs(c.x - attacker.x) < 4.5f)
+                    TossVehicle(c, 5.5f);
+            }
+        }
+
+        private void UseChappalSwing(RiderState attacker)
+        {
+            if (attacker == Me)
+            {
+                _shake = Mathf.Max(_shake, 0.3f);
+                if (MediaPack == null || !MediaPack.PlaySfx("chappal_slap", 1f))
+                    AudioSynth.PlayNoise(0.14f, 1800f, 0.32f);
+                UI?.TriggerImpactFlash(new Color(0.3f, 0.78f, 1f, 0.28f));
+            }
+            Particles.Puff(Route.Pos(attacker.s + 1.4f, attacker.x, 1.3f), 16, new[] { "#4fc3ff", "#ffffff", "#ffe169" }, 8f, 0.28f, 0.38f);
+
+            RiderState hit = FindNearestRival(attacker, 4.4f, 3.2f);
+            if (hit != null)
+            {
+                bool immune = hit == Me ? (_ghost > 0f || _inv > 0f) : (hit.ghost > 0f);
+                if (!immune)
+                    ApplyMeleeHit(hit, attacker, knockImmediately: false, shoutText: "CHAPPAL SLAP!", sfxId: "chappal_slap");
+            }
+        }
+
+        private void ApplyMeleeHit(RiderState target, RiderState attacker, bool knockImmediately, string shoutText, string sfxId)
+        {
+            target.hitCombo++;
+            target.hitComboTimer = 4.0f;
+            float pushDir = target.x >= attacker.x ? 1f : -1f;
+            target.x = Mathf.Clamp(target.x + pushDir * 1.4f, -8.3f, 8.3f);
+            Particles.Puff(Route.Pos(target.s, target.x, 1.3f), 20, new[] { "#ffe169", "#ffffff", "#ff5a9c" }, 9f, 0.3f, 0.5f);
+
+            if (attacker == Me && !string.IsNullOrEmpty(sfxId)) MediaPack?.PlaySfx(sfxId, 1f);
+
+            if (target == Me)
+            {
+                _shake = Mathf.Max(_shake, 0.5f);
+                if (knockImmediately || target.hitCombo >= 2)
+                {
+                    target.hitCombo = 0;
+                    TriggerWreck(null, "Knocked out by " + attacker.Name + "!");
+                }
+                else
+                {
+                    ShowShout(attacker.Name + " smacked you!", 1.4f);
+                    if (Carrier == Me && _stealCd <= 0f) SetCarrier(attacker);
+                }
+                return;
+            }
+
+            if (knockImmediately || target.hitCombo >= 2)
+            {
+                target.hitCombo = 0;
+                KnockRival(target, attacker, attacker == Me ? target.Name + " knocked down!" : null);
+            }
+            else
+            {
+                if (attacker == Me) ShowShout(shoutText + " (Hit again to KO!)", 1.4f);
+                if (Carrier == target && attacker == Me)
+                    SetCarrier(Me, "Smacked parcel off " + target.Name + "!");
+            }
+        }
+
+        private void ThrowChappal(RiderState attacker, float range)
+        {
+            float t = 0.45f + range / 64f;
+            float tx = Mathf.Clamp(attacker.x + attacker.yaw * range * 0.55f, -8.4f, 8.4f);
+            // Light soft-aim toward a rival close to the aim corridor
+            RiderState aimTarget = FindRivalAhead(attacker, 5f, range + 14f, preferCarrier: true);
+            if (aimTarget != null && Mathf.Abs(aimTarget.x - tx) < 4.5f) tx = aimTarget.x;
+
+            var go = Factory.BuildChappal();
+            go.transform.SetParent(_raceRoot.transform, false);
+            _projectiles.Add(new ProjectileState
+            {
+                Kind = ProjectileKind.Chappal,
+                s = attacker.s + 1.2f, x = attacker.x, y = 1.5f,
+                vs = attacker.v + range / t,
+                vx = (tx - attacker.x) / t,
+                vy = (0.5f * 14f * t * t - 1.3f) / t,
+                life = t + 0.4f,
+                By = attacker,
+                Target = aimTarget,
+                Root = go
+            });
+            if (attacker == Me)
+            {
+                if (MediaPack == null || !MediaPack.PlaySfx("sutli_throw", 0.9f))
+                    AudioSynth.PlayTone(540f, 0.18f, "sine", 0.1f, 860f);
+            }
+        }
+
+        private void UseKesariPichkari(RiderState attacker)
+        {
+            RiderState target = FindRivalAhead(attacker, 1f, 9999f, preferCarrier: true);
+            if (target == null) target = FindNearestRival(attacker, 9999f, 99f);
+            if (target == null) return;
+
+            if (attacker == Me)
+            {
+                if (MediaPack == null || !MediaPack.PlaySfx("kesari_splat", 1f))
+                    AudioSynth.PlayNoise(0.3f, 1100f, 0.4f);
+                MediaPack?.PlayDialogue("kesari_pichkari", true);
+            }
+
+            if (target == Me)
+            {
+                if (_ghost > 0f)
+                {
+                    ShowShout("PARI BLOCKED KESARI!", 1.3f);
+                    return;
+                }
+                _kesariMax = EffectDurationSec;
+                _kesariSplat = _kesariMax;
+                _shake = Mathf.Max(_shake, 0.5f);
+                UI?.TriggerKesariSplatter(_kesariMax);
+                ShowShout(attacker.Name + " SPLATTERED YOU!", 2f);
+                MediaPack?.PlaySfx("kesari_splat", 1f);
+                MediaPack?.PlayDialogue("kesari_pichkari", true);
+                return;
+            }
+
+            if (target.ghost <= 0f)
+            {
+                target.kesariBlind = EffectDurationSec;
+                target.v *= 0.72f;
+                Particles.Puff(Route.Pos(target.s, target.x, 1.8f), 36, new[] { "#ff5a1f", "#d92b04", "#ffb81c" }, 10f, 0.48f, 1.0f);
+                if (attacker == Me)
+                    ShowShout("KESARI SPLAT ON " + target.Name.ToUpper() + "!", 1.8f);
+            }
+        }
+
+        private void LaunchDiwaliRocket(RiderState attacker)
+        {
+            RiderState target = FindRivalAhead(attacker, 6f, 260f, preferCarrier: true);
+            var go = Factory.BuildDiwaliRocket();
+            go.transform.SetParent(_raceRoot.transform, false);
+            _projectiles.Add(new ProjectileState
+            {
+                Kind = ProjectileKind.Rocket,
+                s = attacker.s + 1.8f, x = attacker.x, y = 1.35f,
+                vs = Mathf.Max(attacker.v + 30f, 54f),
+                vx = 0f, vy = 0f,
+                life = 4.2f,
+                By = attacker,
+                Target = target,
+                Root = go
+            });
+            Particles.Puff(Route.Pos(attacker.s + 1.5f, attacker.x, 1.3f), 18, new[] { "#ff3d7f", "#ffd21f", "#ffffff" }, 8f, 0.35f, 0.45f);
+            if (attacker == Me)
+            {
+                if (MediaPack == null || !MediaPack.PlaySfx("sutli_throw", 1f))
+                    AudioSynth.PlayTone(320f, 0.35f, "sawtooth", 0.14f, 1100f);
+                MediaPack?.PlayDialogue("diwali_rocket", true);
+            }
+        }
+
+        private void ExplodeBlast(float s, float x, float radius, RiderState by, bool isRocket)
+        {
+            Vector3 p = Route.Pos(s, x, 0.9f);
+            Particles.Puff(p, isRocket ? 95 : 70,
+                isRocket ? new[] { "#ff3d7f", "#ffd21f", "#3dffb0", "#ff7a1c", "#ffffff" } : new[] { "#ffd23a", "#ff8a2a", "#ff4a2a", "#fff2c0" },
+                isRocket ? 19f : 15f, isRocket ? 0.95f : 0.8f, isRocket ? 1.1f : 0.8f);
+            Particles.Puff(p, 30, new[] { "#4aff9a", "#ff5ac0" }, 20f, 0.35f, 1.1f);
+            Particles.Puff(p, 24, new[] { "#5a4a80", "#7a5a90" }, 5f, 2.2f, 1.7f, 1.6f);
+
+            _boomPosWS = p;
+            _boomV = 1f;
+            Shader.SetGlobalVector("_JhatpatBoom", new Vector4(x, s, 1f, 0f));
+            _shake = Mathf.Max(_shake, Mathf.Clamp01((isRocket ? 1.6f : 1.3f) - Mathf.Abs(s - Me.s) / 70f));
+
+            if (MediaPack == null || !MediaPack.PlaySfx("sutli_explosion", 1f))
+            {
+                AudioSynth.PlayNoise(0.8f, 420f, 0.6f);
+                AudioSynth.PlayTone(110f, 0.5f, "sine", 0.4f, 32f);
+            }
+
+            foreach (var r in Riders)
+            {
+                if (r == by || r.down > 0f) continue;
+                bool immune = r == Me ? (_ghost > 0f || _inv > 0f) : (r.ghost > 0f);
+                if (!immune && Vector2.Distance(new Vector2(r.s, r.x), new Vector2(s, x)) < radius)
+                {
+                    if (r == Me) TriggerWreck(null, (isRocket ? "Rocketed by " : "Bombed by ") + by.Name);
+                    else KnockRival(r, by, by == Me ? (isRocket ? "DIWALI BLAST ON " + r.Name.ToUpper() + "!" : r.Name + " is down!") : null);
+                }
+            }
+            foreach (var c in _allObstacles)
+            {
+                if (c.Kind != "cow" && c.hit <= 0f && Vector2.Distance(new Vector2(c.s, c.x), new Vector2(s, x)) < radius - 0.8f)
+                    TossVehicle(c, isRocket ? 8f : 6f);
+            }
+        }
 
         private void ThrowBomb(RiderState r, float range, float? targetX)
         {
-            float t = 0.55f + range / 60f;
+            float t = 0.55f + range / 70f;
             float tx = targetX ?? (r.x + r.yaw * range * 0.6f);
             _bomb = new BombState
             {
@@ -806,39 +1185,36 @@ namespace Jhatpat
                 AudioSynth.PlayTone(500f, 0.2f, "sine", 0.12f, 900f);
         }
 
-        private void ExplodeBomb(BombState b)
+        private RiderState FindNearestRival(RiderState self, float maxS, float maxX)
         {
-            Vector3 p = Route.Pos(b.s, b.x, 0.8f);
-            Particles.Puff(p, 70, new[] { "#ffd23a", "#ff8a2a", "#ff4a2a", "#fff2c0" }, 15f, 0.8f, 0.8f);
-            Particles.Puff(p, 30, new[] { "#4aff9a", "#ff5ac0" }, 20f, 0.35f, 1.1f);
-            Particles.Puff(p, 24, new[] { "#5a4a80", "#7a5a90" }, 5f, 2.2f, 1.7f, 1.6f);
-            _boomPosWS = p;
-            _boomV = 1f;
-            Shader.SetGlobalVector("_JhatpatBoom", new Vector4(b.x, b.s, 1f, 0f));
-            _shake = Mathf.Max(_shake, Mathf.Clamp01(1.3f - Mathf.Abs(b.s - Me.s) / 60f));
-            if (MediaPack == null || !MediaPack.PlaySfx("sutli_explosion", 1f))
-            {
-                AudioSynth.PlayNoise(0.8f, 420f, 0.6f);
-                AudioSynth.PlayTone(110f, 0.5f, "sine", 0.4f, 32f);
-            }
-
+            RiderState best = null;
+            float bestD = float.MaxValue;
             foreach (var r in Riders)
             {
-                if (r == b.By || r.down > 0f) continue;
-                bool immune = r == Me ? (_ghost > 0f || _inv > 0f) : (r.ghost > 0f);
-                if (!immune && Vector2.Distance(new Vector2(r.s, r.x), new Vector2(b.s, b.x)) < 6.5f)
+                if (r == self || r.down > 0f) continue;
+                float ds = Mathf.Abs(r.s - self.s), dx = Mathf.Abs(r.x - self.x);
+                if (ds <= maxS && dx <= maxX)
                 {
-                    if (r == Me) TriggerWreck(null, "Bombed by " + b.By.Name);
-                    else KnockRival(r, b.By);
+                    float d = ds + dx * 1.5f;
+                    if (d < bestD) { bestD = d; best = r; }
                 }
             }
-            foreach (var c in _allObstacles)
+            return best;
+        }
+
+        private RiderState FindRivalAhead(RiderState self, float minS, float maxS, bool preferCarrier)
+        {
+            RiderState best = null;
+            float bestS = float.MaxValue;
+            foreach (var r in Riders)
             {
-                if (c.Kind != "cow" && c.hit <= 0f && Vector2.Distance(new Vector2(c.s, c.x), new Vector2(b.s, b.x)) < 5.5f)
-                    TossVehicle(c, 6f);
+                if (r == self || r.down > 0f) continue;
+                float ds = r.s - self.s;
+                if (ds < minS || ds > maxS) continue;
+                if (preferCarrier && r == Carrier) return r;
+                if (ds < bestS) { bestS = ds; best = r; }
             }
-            _bomb = null;
-            _bombObj.SetActive(false);
+            return best;
         }
 
         private static void TossVehicle(TrafficState c, float power)
@@ -859,7 +1235,7 @@ namespace Jhatpat
             {
                 string sub = Setup.keep
                     ? "Hold on to it as long as you can"
-                    : $"Ride to {JhatpatConfig.Routes[Setup.route].Dest} and don't get bumped";
+                    : $"Ride to {JhatpatConfig.Routes[Setup.route].Dest} and don't get knocked off";
                 ShowTopBanner(customHow ?? "You have the parcel!", sub, null, 3f);
                 if (MediaPack == null || !MediaPack.PlaySfx("parcel_fanfare", 0.95f))
                 {
@@ -870,7 +1246,7 @@ namespace Jhatpat
             }
             else if (r != null)
             {
-                ShowTopBanner($"{r.Name} has the parcel", $"Ride up beside {r.Name} or throw a bomb to snatch it", null, 3.4f);
+                ShowTopBanner($"{r.Name} has the parcel", $"Bump, punch, or blast {r.Name} to snatch it!", null, 3.4f);
                 AudioSynth.PlayTone(300f, 0.3f, "square", 0.09f, 160f);
                 if (wasMe) MediaPack?.PlayDialogue("parcel_stolen", true);
             }
@@ -890,32 +1266,25 @@ namespace Jhatpat
             return best;
         }
 
-        private void KnockRival(RiderState r, RiderState by)
+        private void KnockRival(RiderState r, RiderState by, string customShout = null)
         {
             r.down = 2.6f;
             r.fall = new FallState { t = 0f, y = 1f, vy = 6f, sp = r.v };
             Particles.Puff(Route.Pos(r.s, r.x, 1f), 14, new[] { "#ffe7b0", "#c8b0e0" }, 7f, 0.4f, 0.6f);
             if (by == Me)
             {
-                ShowShout(r.Name + " is down!");
-                if (MediaPack != null)
-                {
-                    string[] banter = { "kesari_pichkari", "baap_ka_belt", "hawai_chappal", "nimbu_mirchi", "rival_down" };
-                    string[] banterSfx = { "kesari_splat", "belt_whip", "chappal_slap", null, null };
-                    int pick = _banterIdx++ % banter.Length;
-                    if (!string.IsNullOrEmpty(banterSfx[pick])) MediaPack.PlaySfx(banterSfx[pick], 0.9f);
-                    MediaPack.PlayDialogue(banter[pick], true);
-                }
+                ShowShout(customShout ?? (r.Name + " is down!"));
+                MediaPack?.PlayDialogue("rival_down", false);
             }
             if (Carrier == r)
             {
-                if (by == Me && Mathf.Abs(r.s - Me.s) < 70f)
+                if (by == Me && Mathf.Abs(r.s - Me.s) < 90f)
                     SetCarrier(Me, "Snatched it from " + r.Name + "!");
                 else
                 {
                     var n = NearestOtherRival(r);
-                    if (n != null) SetCarrier(n);
-                    else { Carrier = null; Claimed = false; ParcelS = Mathf.Min(r.s + 15f, GoalS - 30f); ParcelX = r.x; }
+                    if (n != null && Mathf.Abs(n.s - r.s) < 40f) SetCarrier(n);
+                    else { Carrier = null; Claimed = false; ParcelS = Mathf.Min(r.s + 10f, GoalS - 30f); ParcelX = r.x; }
                 }
             }
         }
@@ -926,9 +1295,9 @@ namespace Jhatpat
             Crashes++;
             _crash = new CrashState
             {
-                t = 0f, sp = Me.v, s = Me.s, x = Me.x,
+                t = 0f, sp = Mathf.Max(Me.v, 8f), s = Me.s, x = Me.x,
                 ry = UnityEngine.Random.value < 0.5f ? 1f : -1f,
-                y = 1.2f, vy = 7.5f, rs = 0f, bv = Me.v * 0.5f,
+                y = 1.2f, vy = 7.5f, rs = 0f, bv = Mathf.Max(Me.v, 6f) * 0.5f,
                 side = Me.x > 0f ? -1f : 1f
             };
             ShowShout(msg ?? JhatpatConfig.Shouts[UnityEngine.Random.Range(0, JhatpatConfig.Shouts.Length)], 2f);
@@ -986,14 +1355,15 @@ namespace Jhatpat
                     _inDn = kb.sKey.isPressed || kb.downArrowKey.isPressed;
                     _inL  = kb.aKey.isPressed || kb.leftArrowKey.isPressed;
                     _inR  = kb.dKey.isPressed || kb.rightArrowKey.isPressed;
+                    _inShift = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
                     bool spNow = kb.spaceKey.isPressed;
-                    if (spNow && !_inSpace) UseItem(true);
-                    else if (!spNow && _inSpace) UseItem(false);
+                    if (spNow && !_inSpace) HandleActionPress(true);
+                    else if (!spNow && _inSpace) HandleActionPress(false);
                     _inSpace = spNow;
                 }
                 else
                 {
-                    _inUp = _inDn = _inL = _inR = _inSpace = false;
+                    _inUp = _inDn = _inL = _inR = _inSpace = _inShift = false;
                 }
             }
         }
@@ -1002,7 +1372,7 @@ namespace Jhatpat
         {
             if (!hasFocus && Mode == GameModeState.Race && !Paused && !Application.isEditor)
             {
-                _inUp = _inDn = _inL = _inR = _inSpace = false;
+                _inUp = _inDn = _inL = _inR = _inSpace = _inShift = false;
                 SetPause(true);
             }
         }
@@ -1074,12 +1444,17 @@ namespace Jhatpat
             UpdateHud(dt);
 
             bool engOn = Mode == GameModeState.Race && _crash == null;
-            float targetGain = engOn ? (0.1f + Me.v * 0.0022f) : (Mode == GameModeState.Countdown ? 0.06f : 0f);
-            AudioSynth.SetEngine(targetGain, Me.v);
+            float speedMag = Mathf.Abs(Me.v);
+            float targetGain = engOn ? (0.1f + speedMag * 0.0022f) : (Mode == GameModeState.Countdown ? 0.06f : 0f);
+            AudioSynth.SetEngine(targetGain, speedMag);
         }
 
         private void StepRivalAI(RiderState r, float dt)
         {
+            if (r.hitComboTimer > 0f && (r.hitComboTimer -= dt) <= 0f) r.hitCombo = 0;
+            r.reversed = Mathf.Max(0f, r.reversed - dt);
+            r.kesariBlind = Mathf.Max(0f, r.kesariBlind - dt);
+
             if (r.down > 0f)
             {
                 r.down -= dt;
@@ -1087,7 +1462,6 @@ namespace Jhatpat
                 r.s += r.v * dt;
                 var f = r.fall;
                 f.t += dt; f.vy -= 18f * dt; f.y = Mathf.Max(0.1f, f.y + f.vy * dt);
-                // Rider tumbles forward (+Z in Unity!)
                 r.Rig.RiderRoot.transform.localPosition = new Vector3(0f, f.y - 0.9f, f.t * 3f);
                 r.Rig.RiderRoot.transform.localRotation = Quaternion.Euler(Mathf.Min(f.t * 6f, Mathf.PI * 1.5f) * Mathf.Rad2Deg, 0f, 0f);
                 r.Rig.BodyRoot.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Min(f.t * 5f, Mathf.PI * 0.5f) * Mathf.Rad2Deg);
@@ -1098,6 +1472,7 @@ namespace Jhatpat
 
             r.inv = Mathf.Max(0f, r.inv - dt);
             r.boost = Mathf.Max(0f, r.boost - dt);
+            r.turboBoost = Mathf.Max(0f, r.turboBoost - dt);
             if (r.ghost > 0f && (r.ghost -= dt) <= 0f) r.Rig.SwapMaterial(null);
 
             float gap = r.s - Me.s;
@@ -1105,7 +1480,10 @@ namespace Jhatpat
             if (gap > 25f) top -= Mathf.Clamp((gap - 25f) * 0.07f, 0f, (Claimed && Carrier != r) ? 8f : 6.5f);
             else if (gap < -15f) top += Mathf.Clamp((-gap - 15f) * 0.09f, 0f, 7f);
             if (Carrier == r) top = Mathf.Min(top, 23.6f) - (gap > 60f ? 3f : 0f);
-            if (r.boost > 0f) top += 8f;
+            if (r.boost > 0f) top += 7.5f;
+            if (r.turboBoost > 0f) top += 10.5f;
+            if (r.kesariBlind > 0f) top *= 0.78f;
+
             float curv = Mathf.Max(Mathf.Abs(Route.Curvature(r.s)), Mathf.Abs(Route.Curvature(r.s + 18f)));
             if (curv > 0.009f) top = Mathf.Min(top, Mathf.Sqrt(12.5f / curv));
 
@@ -1127,11 +1505,12 @@ namespace Jhatpat
                     }
                     foreach (var o in Riders)
                         if (o != r && !(r == Carrier && o == Me) && Mathf.Abs(o.s - r.s) < 5f && Mathf.Abs(o.x - lx) < 1.5f) c += 5f;
-                    if (Carrier == Me && Mathf.Abs(gap) < 16f) c += Mathf.Abs(lx - Me.x) * 0.7f;
+                    if (Carrier == Me && Mathf.Abs(gap) < 18f) c += Mathf.Abs(lx - Me.x) * 0.7f;
                     foreach (var med in JhatpatConfig.Medians)
                         if (r.s > med.x - 14f && r.s < med.y && lx * r.x < 0f) c += 80f;
                     if (c < best) { best = c; bx = lx; }
                 }
+                if (r.kesariBlind > 0f || r.reversed > 0f) bx = Mathf.Clamp(bx + Mathf.Sin(_time * 7f + r.Index) * 2.5f, -8f, 8f);
                 r.tx = bx;
             }
 
@@ -1153,37 +1532,48 @@ namespace Jhatpat
                 }
             }
 
+            // AI pickups & weapon usage across all 9 items
             foreach (var (ps, pk) in JhatpatConfig.PickupRows)
             {
                 if (ps > r.itemAt && r.s > ps)
                 {
                     r.itemAt = ps;
-                    if (UnityEngine.Random.value < 0.45f)
+                    PowerupKind actual = Setup.keep && (pk == PowerupKind.Chai || pk == PowerupKind.Turbo) ? PowerupKind.Belt : pk;
+                    if (UnityEngine.Random.value < 0.42f)
                     {
-                        if (pk == PowerupKind.Wings) { r.ghost = 5f; r.Rig.SwapMaterial(Mats.Ghost); }
-                        else if (pk == PowerupKind.Kaapi) r.boost = 2.5f;
-                        else r.bombT = 1f + UnityEngine.Random.value * 3f;
+                        if (actual == PowerupKind.Wings) { r.ghost = EffectDurationSec; r.Rig.SwapMaterial(Mats.Ghost); }
+                        else if (actual == PowerupKind.Chai) r.boost = EffectDurationSec;
+                        else if (actual == PowerupKind.Turbo) r.turboBoost = EffectDurationSec;
+                        else if (actual == PowerupKind.Nimbu && r.ghost <= 0f) r.reversed = EffectDurationSec;
+                        else if (actual != PowerupKind.Nimbu) { r.aiHeld = actual; r.aiUseT = 0.8f + UnityEngine.Random.value * 2.2f; }
                     }
                 }
             }
 
-            if (r.bombT > 0f && (r.bombT -= dt) <= 0f)
+            if (r.aiHeld != PowerupKind.None && (r.aiUseT -= dt) <= 0f)
             {
-                RiderState target = null;
-                foreach (var o in Riders)
+                PowerupKind w = r.aiHeld;
+                r.aiHeld = PowerupKind.None;
+                if (Mathf.Abs(gap) < 140f)
                 {
-                    if (o == r || o.down > 0f) continue;
-                    float ds = o.s - r.s;
-                    if (ds > 12f && ds < 48f)
+                    if (w == PowerupKind.Belt && FindNearestRival(r, 6.2f, 4.2f) != null)
+                        UseBeltWhip(r);
+                    else if (w == PowerupKind.Chappal)
+                        ThrowChappal(r, 28f);
+                    else if (w == PowerupKind.Kesari && UnityEngine.Random.value < 0.45f)
+                        UseKesariPichkari(r);
+                    else if (w == PowerupKind.Rocket && _projectiles.Count < 3)
+                        LaunchDiwaliRocket(r);
+                    else if (w == PowerupKind.Bomb && _bomb == null)
                     {
-                        if (target == null || o == Carrier) target = o;
+                        RiderState t = FindRivalAhead(r, 12f, 65f, true);
+                        if (t != null)
+                        {
+                            float d = t.s - r.s;
+                            float tm = 0.55f + d / 70f;
+                            ThrowBomb(r, d + (t.v - r.v) * tm + (UnityEngine.Random.value - 0.5f) * 7f, t.x + (UnityEngine.Random.value - 0.5f) * 4f);
+                        }
                     }
-                }
-                if (target != null && _bomb == null && Mathf.Abs(gap) < 130f)
-                {
-                    float d = target.s - r.s;
-                    float tm = 0.55f + d / 60f;
-                    ThrowBomb(r, d + (target.v - r.v) * tm + (UnityEngine.Random.value - 0.5f) * 7f, target.x + (UnityEngine.Random.value - 0.5f) * 4f);
                 }
             }
         }
@@ -1191,48 +1581,96 @@ namespace Jhatpat
         private void StepSimulation(float dt)
         {
             Elapsed += dt;
+            Me.punchCd = Mathf.Max(0f, Me.punchCd - dt);
+            if (Me.hitComboTimer > 0f && (Me.hitComboTimer -= dt) <= 0f) Me.hitCombo = 0;
 
-            // Player scooter physics
+            // Seamless wrap in long 5/7/10-minute Deathmatch so riders never hit end of road!
+            if (Setup.keep && Me.s > JhatpatConfig.SEND - 480f)
+            {
+                const float wrapBack = 5200f;
+                foreach (var r in Riders) { r.s -= wrapBack; r.itemAt = Mathf.Max(0f, r.itemAt - wrapBack); }
+                foreach (var c in _traffic) if (c.s > -9000f) c.s -= wrapBack;
+                foreach (var p in _pickups) p.Off = false;
+                if (!Claimed) ParcelS = Mathf.Max(200f, ParcelS - wrapBack);
+                if (_bomb != null) _bomb.s -= wrapBack;
+                foreach (var pr in _projectiles) pr.s -= wrapBack;
+                City.Stream(Me.s, true);
+            }
+
+            // Player scooter physics (with Drift, Reverse, Chai/Turbo boosts, and Nimbu Mirchi Bhulaa!)
             if (_crash == null)
             {
                 bool dn = _inDn || _touchDn;
                 bool gas = _inUp || (TouchMode && !dn);
-                float st = ((_inR || _touchR) ? 1f : 0f) - ((_inL || _touchL) ? 1f : 0f);
+                float rawSt = ((_inR || _touchR) ? 1f : 0f) - ((_inL || _touchL) ? 1f : 0f);
+                float st = _reversed > 0f ? -rawSt : rawSt; // Nimbu Mirchi flips steering!
 
-                float vm = _boost > 0f ? 39f : 28.5f;
-                float accel = dn ? -24f : (gas ? (Me.v < vm ? (_boost > 0f ? 22f : 11f * (1f - Me.v / (vm * 1.25f))) : -9f) : -5f);
-                Me.v = Mathf.Clamp(Me.v + accel * dt, 0f, 42f);
-                Me.st = Mathf.Lerp(Me.st, st, 1f - Mathf.Exp(-dt * (Mathf.Abs(st) > 0.01f ? 7f : 11f)));
+                // Top speed with Garam Chai (+25 km/h = +8.6 m/s) or Turbo Dhuan (+35 km/h = +12.1 m/s)
+                float vm = 28.5f;
+                if (_chaiBoost > 0f) vm = Mathf.Max(vm, 37.1f);
+                if (_turboBoost > 0f) vm = Mathf.Max(vm, 40.6f);
+                bool anyBoost = _chaiBoost > 0f || _turboBoost > 0f;
+
+                if (dn)
+                {
+                    // Brake down to 0, then hold S/Down to reverse from a stop (-6.5 m/s)
+                    if (Me.v > 0.1f) Me.v = Mathf.Max(0f, Me.v - 25f * dt);
+                    else Me.v = Mathf.Max(-6.5f, Me.v - 11f * dt);
+                }
+                else if (gas)
+                {
+                    if (Me.v < 0f) Me.v = Mathf.Min(0f, Me.v + 20f * dt);
+                    else
+                    {
+                        float accel = Me.v < vm ? (anyBoost ? 24f : 11f * (1f - Me.v / (vm * 1.25f))) : -9f;
+                        Me.v = Mathf.Clamp(Me.v + accel * dt, -6.5f, 44f);
+                    }
+                }
+                else
+                {
+                    Me.v = Mathf.MoveTowards(Me.v, 0f, 5.5f * dt);
+                }
+
+                // Speed boost particle trail
+                if (_turboBoost > 0f && UnityEngine.Random.value < 0.6f)
+                    Particles.Puff(Route.Pos(Me.s - 0.9f, Me.x, 0.45f), 2, new[] { "#ff6b2b", "#ffd21f", "#ffffff" }, 3f, 0.28f, 0.35f);
+                else if (_chaiBoost > 0f && UnityEngine.Random.value < 0.4f)
+                    Particles.Puff(Route.Pos(Me.s - 0.9f, Me.x, 0.45f), 1, new[] { "#ffb347", "#fff4d6" }, 2.5f, 0.22f, 0.3f);
+
+                Me.st = Mathf.Lerp(Me.st, st, 1f - Mathf.Exp(-dt * (Mathf.Abs(st) > 0.01f ? 7.5f : 11f)));
 
                 float kr = Route.Curvature(Me.s);
+                float absV = Mathf.Abs(Me.v);
                 float ds = Me.v * Mathf.Cos(Me.yaw) / (1f - Mathf.Clamp(kr * Me.x, -0.5f, 0.5f));
+                bool drift = _inShift && Me.v > 12f && Mathf.Abs(Me.st) > 0.15f;
                 bool brk = dn && Me.v > 9f;
-                float rate = 2.05f * Mathf.Min(1f, Me.v / 7f) / (1f + Me.v / 24f) * (brk ? 1.35f : 1f);
+                float rate = 2.05f * Mathf.Min(1f, absV / 7f) / (1f + absV / 24f) * (drift ? 1.42f : (brk ? 1.35f : 1f));
                 float free = 1f - Mathf.Min(1f, Mathf.Abs(Me.st) * 1.4f);
-                float turn = Me.st * rate;
+                float turn = Me.st * rate * (Me.v < -0.1f ? -0.7f : 1f);
 
                 Me.yaw += (turn - kr * ds * (1f - 0.28f * free)) * dt;
-                Me.yaw *= Mathf.Exp(-dt * (0.3f + 1.9f * free));
-                Me.yaw = Mathf.Clamp(Me.yaw, -0.85f, 0.85f);
+                Me.yaw *= Mathf.Exp(-dt * (drift ? 0.22f : (0.3f + 1.9f * free)));
+                Me.yaw = Mathf.Clamp(Me.yaw, -0.88f, 0.88f);
 
-                bool hard = Mathf.Abs(Me.st) > 0.8f && Me.v > 17f;
+                bool hard = (Mathf.Abs(Me.st) > 0.8f && Me.v > 17f) || drift;
                 float worldTurn = turn + kr * ds * 0.28f * free;
-                Me.lean = Mathf.Lerp(Me.lean, Mathf.Clamp(-worldTurn * Me.v * 0.028f, -0.72f, 0.72f), 1f - Mathf.Exp(-dt * 7f));
-                if (hard) Me.v -= 2.2f * dt;
+                Me.lean = Mathf.Lerp(Me.lean, Mathf.Clamp(-worldTurn * absV * (drift ? 0.036f : 0.028f), -0.76f, 0.76f), 1f - Mathf.Exp(-dt * 7.5f));
+                if (hard && !drift) Me.v = Mathf.Max(0f, Me.v - 2.2f * dt);
+                else if (drift) Me.v = Mathf.Max(10f, Me.v - 1.1f * dt);
 
                 _skid = Mathf.Max(0f, _skid - dt);
-                if (((brk && Mathf.Abs(Me.st) > 0.5f) || (hard && Mathf.Abs(kr) > 0.012f)) && _skid <= 0f)
+                if ((drift || (brk && Mathf.Abs(Me.st) > 0.5f) || (hard && Mathf.Abs(kr) > 0.012f)) && _skid <= 0f)
                 {
-                    _skid = 0.07f;
-                    Particles.Puff(Route.Pos(Me.s - 0.7f, Me.x, 0.15f), 2, new[] { "#cdbbe0", "#8f7bb0" }, 1.6f, 0.35f, 0.6f);
-                    AudioSynth.PlayNoise(0.09f, 2600f, 0.05f, 0f, "bandpass");
+                    _skid = drift ? 0.045f : 0.07f;
+                    Particles.Puff(Route.Pos(Me.s - 0.7f, Me.x, 0.15f), drift ? 3 : 2, new[] { "#cdbbe0", "#8f7bb0" }, 1.8f, 0.38f, 0.6f);
+                    AudioSynth.PlayNoise(0.09f, 2600f, drift ? 0.07f : 0.05f, 0f, "bandpass");
                 }
 
                 float ps = Me.s;
                 Me.x += Me.v * Mathf.Sin(Me.yaw) * dt;
-                Me.s += ds * dt;
+                Me.s = Mathf.Max(JhatpatConfig.S0 + 10f, Me.s + ds * dt);
 
-                // Kerb wall bounce & sparks
+                // Walls & sparks (even Papa ki Pari must mind the walls!)
                 if (Mathf.Abs(Me.x) > 8.35f)
                 {
                     float o = Mathf.Sign(Me.x);
@@ -1263,11 +1701,11 @@ namespace Jhatpat
                     {
                         if (ps <= med.x - 1f && _inv <= 0f && Me.v > 9f) { TriggerWreck(); return; }
                         Me.x = Me.x < 0f ? -0.75f : 0.75f;
-                        Me.v -= 8f * dt;
+                        Me.v = Mathf.Max(0f, Me.v - 8f * dt);
                     }
                 }
 
-                // Obstacles collision
+                // Traffic & Cows collision
                 if (_ghost <= 0f && _inv <= 0f)
                 {
                     foreach (var o in _allObstacles)
@@ -1285,7 +1723,7 @@ namespace Jhatpat
                     }
                 }
 
-                // Near-miss honks
+                // Near-miss traffic honks
                 foreach (var o in _traffic)
                 {
                     float d = o.s - Me.s;
@@ -1309,7 +1747,7 @@ namespace Jhatpat
                     if (Mathf.Abs(d) > 40f) c.near = false;
                 }
 
-                // Final 500m sprint encouragement
+                // Final 500m sprint
                 if (!Setup.keep && !_finalStretchSpoken && Carrier == Me && (GoalS - Me.s) <= 500f && (GoalS - Me.s) > 100f)
                 {
                     _finalStretchSpoken = true;
@@ -1330,7 +1768,7 @@ namespace Jhatpat
                     }
                 }
 
-                // Snatch parcel from rival carrier
+                // Snatch parcel by pulling alongside rival carrier
                 if (Carrier != null && Carrier != Me && _stealCd <= 0f && Carrier.down <= 0f
                     && Mathf.Abs(Carrier.s - Me.s) < 3.4f && Mathf.Abs(Carrier.x - Me.x) < 1.9f)
                 {
@@ -1340,17 +1778,21 @@ namespace Jhatpat
                     _stealCd = 4f;
                 }
 
-                // Pickups
+                // Pickups & Nimbu Mirchi Road Traps
                 foreach (var p in _pickups)
                 {
-                    if (!p.Off && Mathf.Abs(p.s - Me.s) < 1.6f && Mathf.Abs(p.x - Me.x) < 1.35f)
+                    if (p.Off)
+                    {
+                        if (Setup.keep && (p.RespawnTimer -= dt) <= 0f) p.Off = false;
+                        continue;
+                    }
+                    if (Mathf.Abs(p.s - Me.s) < 1.65f && Mathf.Abs(p.x - Me.x) < 1.38f)
                     {
                         p.Off = true;
-                        if (CurrentItem == null || CurrentItem.Kind != PowerupKind.Wings)
-                        {
-                            GiveItem(p.Kind);
-                            Particles.Puff(Route.Pos(p.s, p.x, 1.4f), 16, new[] { JhatpatConfig.Items[p.Kind].AccentHex, "#ffffff" }, 6f, 0.3f, 0.5f);
-                        }
+                        p.RespawnTimer = 10f;
+                        GiveItem(p.Kind);
+                        if (JhatpatConfig.Items.TryGetValue(p.Kind, out var idef))
+                            Particles.Puff(Route.Pos(p.s, p.x, 1.4f), 16, new[] { idef.AccentHex, "#ffffff" }, 6f, 0.3f, 0.5f);
                     }
                 }
             }
@@ -1384,9 +1826,35 @@ namespace Jhatpat
                 }
             }
 
+            // Status effect timers
             _inv = Mathf.Max(0f, _inv - dt);
-            _boost = Mathf.Max(0f, _boost - dt);
+            _chaiBoost = Mathf.Max(0f, _chaiBoost - dt);
+            _turboBoost = Mathf.Max(0f, _turboBoost - dt);
             _stealCd -= dt;
+
+            if (_reversed > 0f)
+            {
+                _reversed = Mathf.Max(0f, _reversed - dt);
+                UI?.SetReversedFx(_reversed > 0f, _reversed);
+            }
+
+            if (_kesariSplat > 0f)
+            {
+                _kesariSplat = Mathf.Max(0f, _kesariSplat - dt);
+                float alpha = _kesariSplat > 1.2f ? 1f : Mathf.Clamp01(_kesariSplat / 1.2f);
+                UI?.SetKesariSplatterAlpha(alpha);
+            }
+
+            if (_beltFxTimer > 0f)
+            {
+                _beltFxTimer -= dt;
+                if (_beltFxTimer <= 0f) _beltFxObj.SetActive(false);
+                else
+                {
+                    _beltFxObj.transform.position = Route.Pos(Me.s, Me.x, 0f);
+                    _beltFxObj.transform.rotation = Quaternion.Euler(0f, Route.Heading(Me.s) * Mathf.Rad2Deg + (0.36f - _beltFxTimer) * 780f, 0f);
+                }
+            }
 
             if (_ghost > 0f && (_ghost -= dt) <= 0f)
             {
@@ -1406,7 +1874,7 @@ namespace Jhatpat
 
             if (_aim >= 0f) _aim += dt;
 
-            // Rivals AI
+            // AI Rivals
             for (int i = 1; i < Riders.Length; i++) StepRivalAI(Riders[i], dt);
 
             // Traffic vehicles
@@ -1435,7 +1903,7 @@ namespace Jhatpat
                     }
                 }
                 c.s += v * c.dir * dt;
-                if (Setup.trafOn && (c.s < Me.s - 55f || c.s > Me.s + 420f)) SpawnTraffic(c);
+                if (Setup.trafOn && !Setup.keep && (c.s < Me.s - 55f || c.s > Me.s + 420f)) SpawnTraffic(c);
             }
 
             // Swaying cows
@@ -1463,7 +1931,7 @@ namespace Jhatpat
             if (Setup.keep)
             {
                 if (Carrier != null) Carrier.hold += dt;
-                if (Elapsed >= JhatpatConfig.KEEP_DURATION)
+                if (Elapsed >= MatchDurationSec)
                 {
                     RiderState best = Riders[0];
                     for (int i = 1; i < Riders.Length; i++) if (Riders[i].hold > best.hold) best = Riders[i];
@@ -1477,7 +1945,7 @@ namespace Jhatpat
                 return;
             }
 
-            // Flying Sutli bomb
+            // Flying Sutli Bomb
             if (_bomb != null)
             {
                 var b = _bomb;
@@ -1488,17 +1956,99 @@ namespace Jhatpat
                 _bombObj.transform.position = Route.Pos(b.s, b.x, b.y);
                 _bombObj.transform.Rotate(9f * Mathf.Rad2Deg * dt, 0f, 0f, Space.Self);
                 Particles.Puff(_bombObj.transform.position, 1, new[] { "#ffd23a", "#ff8a2a" }, 1f, 0.22f, 0.4f);
-                if (b.y <= 0.2f) ExplodeBomb(b);
+                if (b.y <= 0.2f)
+                {
+                    ExplodeBlast(b.s, b.x, 6.5f, b.By, isRocket: false);
+                    _bomb = null;
+                    _bombObj.SetActive(false);
+                }
+            }
+
+            // Flying Projectiles (Thrown Chappals & Homing Diwali Rockets)
+            for (int i = _projectiles.Count - 1; i >= 0; i--)
+            {
+                var pr = _projectiles[i];
+                pr.life -= dt;
+                bool done = pr.life <= 0f;
+
+                if (pr.Kind == ProjectileKind.Chappal)
+                {
+                    pr.s += pr.vs * dt;
+                    pr.x = Mathf.Clamp(pr.x + pr.vx * dt, -8.8f, 8.8f);
+                    pr.vy -= 14f * dt;
+                    pr.y += pr.vy * dt;
+                    if (pr.Root != null)
+                    {
+                        pr.Root.transform.position = Route.Pos(pr.s, pr.x, Mathf.Max(0.2f, pr.y));
+                        pr.Root.transform.Rotate(0f, 18f * Mathf.Rad2Deg * dt, 0f, Space.Self);
+                    }
+                    foreach (var r in Riders)
+                    {
+                        if (r == pr.By || r.down > 0f) continue;
+                        bool immune = r == Me ? (_ghost > 0f || _inv > 0f) : (r.ghost > 0f);
+                        if (!immune && Vector2.Distance(new Vector2(r.s, r.x), new Vector2(pr.s, pr.x)) < 2.2f)
+                        {
+                            ApplyMeleeHit(r, pr.By, knockImmediately: false, shoutText: "FLYING CHAPPAL HIT!", sfxId: "chappal_slap");
+                            done = true;
+                            break;
+                        }
+                    }
+                    if (pr.y <= 0.2f) done = true;
+                }
+                else // Homing Diwali ki Rocket!
+                {
+                    if (pr.Target == null || pr.Target.down > 0f || pr.Target.s < pr.s - 4f)
+                        pr.Target = FindRivalAhead(pr.By, pr.s - pr.By.s, 220f, preferCarrier: true);
+
+                    if (pr.Target != null)
+                    {
+                        float dx = pr.Target.x - pr.x;
+                        pr.vx = Mathf.Lerp(pr.vx, Mathf.Clamp(dx * 5.2f, -14f, 14f), dt * 6f);
+                    }
+                    pr.s += pr.vs * dt;
+                    pr.x = Mathf.Clamp(pr.x + pr.vx * dt, -8.8f, 8.8f);
+                    Vector3 wp = Route.Pos(pr.s, pr.x, 1.35f);
+                    if (pr.Root != null)
+                    {
+                        pr.Root.transform.position = wp;
+                        float headingDeg = Route.Heading(pr.s) * Mathf.Rad2Deg + Mathf.Atan2(pr.vx, pr.vs) * Mathf.Rad2Deg;
+                        pr.Root.transform.rotation = Quaternion.Euler(0f, headingDeg, pr.life * 480f);
+                    }
+                    Particles.Puff(wp, 2, new[] { "#ff3d7f", "#ffd21f", "#fff4c0" }, 2.2f, 0.26f, 0.4f);
+
+                    foreach (var r in Riders)
+                    {
+                        if (r == pr.By || r.down > 0f) continue;
+                        if (Vector2.Distance(new Vector2(r.s, r.x), new Vector2(pr.s, pr.x)) < 2.6f)
+                        {
+                            ExplodeBlast(pr.s, pr.x, 8.5f, pr.By, isRocket: true);
+                            done = true;
+                            break;
+                        }
+                    }
+                    if (!done && pr.life <= 0f)
+                        ExplodeBlast(pr.s, pr.x, 8.5f, pr.By, isRocket: true);
+                }
+
+                if (done)
+                {
+                    if (pr.Root != null) Destroy(pr.Root);
+                    _projectiles.RemoveAt(i);
+                }
             }
         }
 
-        private RiderState _winnerRef;
         private void FinishRace(bool won, RiderState who)
         {
             _win = won;
             _winnerRef = who;
             Mode = GameModeState.End;
             _endT = 0f;
+            _reversed = 0f;
+            _kesariSplat = 0f;
+            UI?.SetReversedFx(false, 0f);
+            UI?.SetKesariSplatterAlpha(0f);
+
             if (won)
             {
                 MediaPack?.PlayMusic("victory_dhol_bhangra", false);
@@ -1509,7 +2059,7 @@ namespace Jhatpat
                 }
                 MediaPack?.PlayDialogue("race_win", true);
                 for (int i = 0; i < 5; i++)
-                    Particles.Puff(Route.Pos(GoalS + i * 4f, (i - 2) * 4f, 4f), 30, new[] { "#ffd21f", "#ff5ac0", "#4affc0", "#8b7bff" }, 12f, 0.4f, 1.8f);
+                    Particles.Puff(Route.Pos(Me.s + i * 4f, (i - 2) * 4f, 4f), 30, new[] { "#ffd21f", "#ff5ac0", "#4affc0", "#8b7bff" }, 12f, 0.4f, 1.8f);
             }
             else
             {
@@ -1588,7 +2138,6 @@ namespace Jhatpat
 
         private void UpdateVisualsAndCamera(float dt)
         {
-            // Riders
             foreach (var r in Riders)
             {
                 PlaceOnRoad(r.s, r.x, 0f, r.Rig.Root, r.Shadow);
@@ -1620,14 +2169,13 @@ namespace Jhatpat
             foreach (var r in Riders)
             {
                 float targetForkRad = r == Me
-                    ? (_crash != null ? -0.5f : Me.st * 0.42f / (1f + Me.v * 0.03f))
+                    ? (_crash != null ? -0.5f : Me.st * 0.42f / (1f + Mathf.Abs(Me.v) * 0.03f))
                     : (r.down > 0f ? -0.5f : Mathf.Clamp(-r.lean * 0.4f, -0.3f, 0.3f));
                 var fk = r.Rig.ForkRoot.transform;
                 float cur = Mathf.DeltaAngle(0f, fk.localEulerAngles.y) * Mathf.Deg2Rad;
                 fk.localRotation = Quaternion.Euler(0f, Mathf.Lerp(cur, targetForkRad, Mathf.Min(1f, dt * 12f)) * Mathf.Rad2Deg, 0f);
             }
 
-            // Traffic & Cows
             foreach (var c in _traffic)
             {
                 if (PlaceOnRoad(c.s, c.x, c.y, c.Root, c.Shadow))
@@ -1643,7 +2191,6 @@ namespace Jhatpat
                     c.Root.transform.rotation = Quaternion.Euler(0f, (Route.Heading(c.s) - c.ry) * Mathf.Rad2Deg, 0f);
             }
 
-            // Pickups (billboarded toward camera)
             PickupState nearPick = null;
             foreach (var p in _pickups)
             {
@@ -1651,12 +2198,12 @@ namespace Jhatpat
                 p.Root.SetActive(v);
                 if (v)
                 {
-                    p.Root.transform.position = Route.Pos(p.s, p.x, 1.5f + Mathf.Sin(_time * 3f + p.x) * 0.13f);
+                    float bob = p.Kind == PowerupKind.Nimbu ? (1.25f + Mathf.Sin(_time * 5.2f + p.x) * 0.16f) : (1.5f + Mathf.Sin(_time * 3f + p.x) * 0.13f);
+                    p.Root.transform.position = Route.Pos(p.s, p.x, bob);
                     if (nearPick == null && p.s > Me.s + 6f) nearPick = p;
                 }
             }
 
-            // Parcel & Beams
             bool parcelVis = Mode != GameModeState.End || Carrier != null;
             if (!Claimed)
             {
@@ -1684,22 +2231,26 @@ namespace Jhatpat
             float gAlpha = 0.05f + 0.25f * JhatpatMath.Smoothstep(30f, 220f, GoalS - Me.s);
             Mats.GoalBeam.SetColor("_Color", JhatpatMaterials.WithAlpha(JhatpatMath.HexSrgb("#3dffb0"), gAlpha));
 
-            // Bomb aiming arc
-            bool aiming = _aim >= 0f;
-            _bombRing.SetActive(aiming);
-            for (int i = 0; i < _arcDots.Length; i++) _arcDots[i].gameObject.SetActive(aiming);
-            if (aiming)
+            // Aiming arc for Sutli Bomb (up to 150m) OR charged Hawai Chappal
+            bool showArc = _aim >= 0f && CurrentItem != null && (CurrentItem.Kind == PowerupKind.Bomb || (CurrentItem.Kind == PowerupKind.Chappal && _aim >= 0.18f));
+            _bombRing.SetActive(showArc);
+            for (int i = 0; i < _arcDots.Length; i++) _arcDots[i].gameObject.SetActive(showArc);
+            if (showArc)
             {
-                float R = AimRange(), t = 0.55f + R / 60f, vy = (0.5f * 18f * t * t - 1.6f) / t;
+                bool isBomb = CurrentItem.Kind == PowerupKind.Bomb;
+                float R = isBomb ? BombAimRange() : ChappalRange();
+                float grav = isBomb ? 18f : 14f;
+                float t = isBomb ? (0.55f + R / 70f) : (0.45f + R / 64f);
+                float vy = (0.5f * grav * t * t - 1.5f) / t;
                 for (int i = 0; i < 24; i++)
                 {
                     float u = (i / 23f) * t;
-                    _arcDots[i].position = Route.Pos(Me.s + R * u / t, Mathf.Clamp(Me.x + Me.yaw * R * 0.6f * u / t, -9f, 9f), 1.6f + vy * u - 9f * u * u);
+                    _arcDots[i].position = Route.Pos(Me.s + R * u / t, Mathf.Clamp(Me.x + Me.yaw * R * 0.6f * u / t, -9f, 9f), 1.6f + vy * u - 0.5f * grav * u * u);
                 }
                 _bombRing.transform.position = Route.Pos(Me.s + R, Mathf.Clamp(Me.x + Me.yaw * R * 0.6f, -9f, 9f), 0.15f);
+                _bombRing.transform.localScale = Vector3.one * (isBomb ? 1f : 0.45f);
             }
 
-            // Road & actor shader lights
             Shader.SetGlobalVector("_JhatpatPlayerLight", new Vector4(Me.x, Me.s, Me.yaw * 1.1f, _crash != null ? 0f : 1f));
             float curGho = Shader.GetGlobalFloat("_JhatpatGhost");
             Shader.SetGlobalFloat("_JhatpatGhost", Mathf.Lerp(curGho, _ghost > 0f ? 1f : 0f, Mathf.Min(1f, dt * 6f)));
@@ -1733,7 +2284,7 @@ namespace Jhatpat
             bv.z = _boomV;
             Shader.SetGlobalVector("_JhatpatBoom", bv);
 
-            // Camera positioning (exact Chase / Side / Bonnet + Crash + End orbit)
+            // Camera positioning
             Vector3 tP, tL;
             float zd = JhatpatConfig.ZoomDistances[ZoomIdx];
             if (_crash != null)
@@ -1751,7 +2302,7 @@ namespace Jhatpat
             else
             {
                 float u = Mode == GameModeState.Countdown ? JhatpatMath.Smoothstep(3.6f, 0.6f, _cd) : 1f;
-                float fast = Me.v / 40f;
+                float fast = Mathf.Max(0f, Me.v) / 40f;
                 _camX = Mathf.Lerp(_camX, Me.x * 0.9f, 1f - Mathf.Exp(-dt * 7f));
                 _camYaw = Mathf.Lerp(_camYaw, Me.yaw, 1f - Mathf.Exp(-dt * 5.5f));
                 float CS = Mathf.Cos(_camYaw), SN = Mathf.Sin(_camYaw);
@@ -1795,32 +2346,38 @@ namespace Jhatpat
             MainCamera.transform.position = finalCamP;
             MainCamera.transform.LookAt(_camL);
             if (CamMode == 0 && _crash == null && Mode == GameModeState.Race)
-                MainCamera.transform.Rotate(0f, 0f, Me.lean * 0.16f * Mathf.Rad2Deg, Space.Self);
+            {
+                float dizzyRoll = _reversed > 0f ? Mathf.Sin(_time * 8f) * 3.5f : 0f;
+                MainCamera.transform.Rotate(0f, 0f, Me.lean * 0.16f * Mathf.Rad2Deg + dizzyRoll, Space.Self);
+            }
 
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
             float port = aspect < 1f ? 16f : 0f;
-            float fv = 57f + port + (Mode == GameModeState.Race ? Me.v * 0.27f : 4f) + (_boost > 0f ? 9f : 0f);
+            float boostFov = _turboBoost > 0f ? 12f : (_chaiBoost > 0f ? 7.5f : 0f);
+            float fv = 57f + port + (Mode == GameModeState.Race ? Mathf.Max(0f, Me.v) * 0.27f : 4f) + boostFov;
             MainCamera.fieldOfView = Mathf.Lerp(MainCamera.fieldOfView, fv, Mathf.Min(1f, dt * 4f));
 
-            // Hide rider in Bonnet view
             Me.Rig.RiderRoot.SetActive(!(CamMode == 2 && _crash == null));
 
-            // Face pickups cleanly toward camera
             Quaternion camRot = MainCamera.transform.rotation;
             foreach (var p in _pickups)
                 if (p.Root.activeSelf) p.Root.transform.rotation = camRot;
 
-            // Sky & sun follow camera (sun shining slightly from behind-above camera matching Three.js sun)
             _skyRoot.transform.position = new Vector3(finalCamP.x, 0f, finalCamP.z);
             Vector3 sunDir = (-MainCamera.transform.forward + new Vector3(0.25f, 0.9f, 0f)).normalized;
             Shader.SetGlobalVector("_JhatpatSunDir", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
 
-            // World-projected pickup name label
             bool showLab = nearPick != null && Mode == GameModeState.Race && (nearPick.s - Me.s) < 150f && _crash == null;
             if (showLab)
             {
                 Vector3 sp = MainCamera.WorldToScreenPoint(Route.Pos(nearPick.s, nearPick.x, 3f));
-                if (sp.z > 0f) UI.SetPickupLabel(true, JhatpatConfig.Items[nearPick.Kind].Name, new Vector2(sp.x, sp.y));
+                if (sp.z > 0f)
+                {
+                    string lbl = nearPick.Kind == PowerupKind.Nimbu
+                        ? "⚠ Nimbu Mirchi (Dodge!)"
+                        : JhatpatConfig.Items[nearPick.Kind].Name;
+                    UI.SetPickupLabel(true, lbl, new Vector2(sp.x, sp.y));
+                }
                 else UI.SetPickupLabel(false, "", Vector2.zero);
             }
             else UI.SetPickupLabel(false, "", Vector2.zero);
@@ -1836,7 +2393,6 @@ namespace Jhatpat
             if ((_hudT -= dt) > 0f) return;
             _hudT = 0.06f;
 
-            // Upcoming sharp turn indicator
             float turnK = 0f;
             int turnD = 0;
             if (Mode == GameModeState.Race && _crash == null)
@@ -1850,11 +2406,9 @@ namespace Jhatpat
             bool showTurn = Mathf.Abs(turnK) > 0.0115f;
             UI.SetTurnIndicator(showTurn, turnK > 0f, showTurn ? (turnK > 0f ? "Right" : "Left") + " turn" + (turnD > 12 ? $" · {turnD} m" : "") : "");
 
-            // Minimap + Speedometer
             Minimap.Render(Route, Me, Riders, Carrier, Claimed, ParcelS, ParcelX, GoalS);
-            UI.SetSpeed(Mathf.RoundToInt(Me.v * 2.9f));
+            UI.SetSpeed(Mathf.RoundToInt(Mathf.Abs(Me.v) * 2.9f), Me.v < -0.4f);
 
-            // Race Info Cards
             string i1, i2, i3, i4, i5, i8;
             if (!Claimed)
             {
@@ -1879,7 +2433,7 @@ namespace Jhatpat
             }
             i8 = Setup.keep ? "You held it" : "Delivery";
             i5 = Setup.keep ? JhatpatMath.FormatClock(Me.hold) : JhatpatMath.FormatMeters(GoalS - Me.s);
-            if (Setup.keep) i1 += " · " + JhatpatMath.FormatClock(JhatpatConfig.KEEP_DURATION - Elapsed) + " left";
+            if (Setup.keep) i1 += " · " + JhatpatMath.FormatClock(MatchDurationSec - Elapsed) + " left";
 
             RiderState nearest = Claimed && Carrier != null && Carrier != Me ? Carrier : null;
             if (nearest == null)
@@ -1897,7 +2451,7 @@ namespace Jhatpat
             UI.SetRaceInfo(i1, i2, i3, i4, i8, i5, nearest.Name, gapStr);
 
             if (StatsOn)
-                UI.SetStatsText($"{_fps:F0} fps · URP · {(GlowOn ? "Bloom" : "Raw")}");
+                UI.SetStatsText($"{_fps:F0} fps · {(GlowOn ? "Glow On" : "Glow Off")}");
         }
     }
 }

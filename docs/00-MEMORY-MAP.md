@@ -7,7 +7,7 @@
 
 ## Directory Ownership
 - `Assets/Shaders/` — Custom URP HLSL shaders (`JhatpatRoad`, `JhatpatSky`, `JhatpatSolid`, `JhatpatActor`, `JhatpatGlow`, `JhatpatSign`, `JhatpatGhost`, `JhatpatToon`, `JhatpatOutline`, `JhatpatPosterBg`, `JhatpatBeam`, `JhatpatParticle`, `JhatpatShadow`)
-- `Assets/Resources/Textures/` — Procedural/baked textures (`atlas.png`, `facade_night.png`, `facade_day.png`, `skyline_night.png`, `skyline_day.png`, `icon_wings.png`, `icon_bomb.png`, `icon_kaapi.png`, `pickup_wings.png`, `pickup_bomb.png`, `pickup_kaapi.png`, `shadow_blob.png`)
+- `Assets/Resources/Textures/` — Procedural/baked textures (`atlas.png`, `facade_night.png`, `facade_day.png`, `skyline_night.png`, `skyline_day.png`, `shadow_blob.png`, all 9 `icon_*.png` + `pickup_*.png` for `chai`, `turbo`, `belt`, `chappal`, `bomb`, `kesari`, `nimbu`, `wings`, `rocket`, plus `fx_kesari_splat.png` and `fx_bhulaa_vignette.png`)
 - `Assets/Scripts/Core/` — `JhatpatConfig.cs`, `DeterministicRng.cs`, `JhatpatMath.cs`
 - `Assets/Scripts/World/` — `RouteSystem.cs`, `MeshBuilder.cs`, `VehicleMeshFactory.cs`, `CityChunkStreamer.cs`
 - `Assets/Scripts/Visuals/` — `PosterStageController.cs`, `ParticlePool.cs`, `MinimapRenderer.cs`, `RoutePreviewRenderer.cs`
@@ -21,4 +21,4 @@
 - Road forward = `+Z`, right = `+X`, up = `+Y`
 - `X[i] = X[i-1] + sin(H[i]) * 2`, `Z[i] = Z[i-1] + cos(H[i]) * 2`
 - `Pos(s, x, y) = (At(X,s) + cos(h)*x, At(Y,s) + y, At(Z,s) - sin(h)*x)`
-- Road width `W = 9`, `S0 = -120`, `STEP = 2`, `SEND = 5480`, `N = 2801`
+- Road width `W = 9`, `S0 = -120`, `STEP = 2`, `SEND = 6480`, `N = 3301` (supports all 8 Bengaluru routes up to 6.0 km Outer Ring + seamless Deathmatch loop wrap)

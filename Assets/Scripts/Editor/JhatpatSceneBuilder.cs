@@ -141,7 +141,7 @@ namespace Jhatpat.Editor
                 var targetWrap = isRepeat ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
                 if (imp.wrapMode != targetWrap) { imp.wrapMode = targetWrap; changed = true; }
 
-                bool isUi = fn.StartsWith("ui_") || fn.StartsWith("icon_");
+                bool isUi = fn.StartsWith("ui_") || fn.StartsWith("icon_") || fn.StartsWith("fx_");
                 if (isUi && imp.mipmapEnabled) { imp.mipmapEnabled = false; changed = true; }
                 if (!imp.alphaIsTransparency) { imp.alphaIsTransparency = true; changed = true; }
 

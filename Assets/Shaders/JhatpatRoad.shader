@@ -90,10 +90,10 @@ Shader "Jhatpat/Road"
                 float day = _JhatpatDay;
                 float gho = _JhatpatGhost;
 
-                static const float CROSS[7] = { 8.0, 400.0, 1530.0, 2060.0, 3080.0, 3400.0, 4420.0 };
+                static const float CROSS[9] = { 8.0, 400.0, 1530.0, 2060.0, 3080.0, 3400.0, 4420.0, 5060.0, 5620.0 };
                 float cross_ = 0.0;
                 [unroll]
-                for (int ci = 0; ci < 7; ci++)
+                for (int ci = 0; ci < 9; ci++)
                 {
                     cross_ = max(cross_, 1.0 - smoothstep(8.6, 9.2, abs(s - (CROSS[ci] + 15.0))));
                 }
@@ -117,7 +117,7 @@ Shader "Jhatpat/Road"
                     mk = max(mk, ed * lerp(0.6, 1.0, fly));
 
                     [unroll]
-                    for (int ci2 = 0; ci2 < 7; ci2++)
+                    for (int ci2 = 0; ci2 < 9; ci2++)
                     {
                         float u = s - CROSS[ci2];
                         float z = step(0.0, u) * step(u, 4.2) * step(frac((x + 9.0) / 1.5), 0.52) * step(ax, 8.4);

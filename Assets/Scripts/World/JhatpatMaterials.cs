@@ -69,13 +69,11 @@ namespace Jhatpat
             SkylineDayTex   = LoadTex("skyline_day", TextureWrapMode.Repeat, 4);
             ShadowBlobTex   = LoadTex("shadow_blob", TextureWrapMode.Clamp, 1);
 
-            IconTex[PowerupKind.Wings] = LoadTex("icon_wings");
-            IconTex[PowerupKind.Bomb]  = LoadTex("icon_bomb");
-            IconTex[PowerupKind.Kaapi] = LoadTex("icon_kaapi");
-
-            PickupTex[PowerupKind.Wings] = LoadTex("pickup_wings");
-            PickupTex[PowerupKind.Bomb]  = LoadTex("pickup_bomb");
-            PickupTex[PowerupKind.Kaapi] = LoadTex("pickup_kaapi");
+            foreach (var kv in JhatpatConfig.Items)
+            {
+                IconTex[kv.Key]   = LoadTex("icon_" + kv.Value.Key);
+                PickupTex[kv.Key] = LoadTex("pickup_" + kv.Value.Key);
+            }
 
             Solid = MakeMat("Jhatpat/Solid");
             Actor = MakeMat("Jhatpat/Actor");
