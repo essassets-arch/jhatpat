@@ -598,7 +598,7 @@ namespace Jhatpat
                     {
                         Vector3 o = new Vector3(p.x + Mathf.Cos(a) * j * 0.8f, p.y + 0.5f * Mathf.Sin(j * 0.8f) - j * j * 0.11f, p.z + Mathf.Sin(a) * j * 0.8f);
                         Vector3 m = (q + o) * 0.5f;
-                        g.Add(Primitives.Box, L(m.x, m.y, m.z, 0, a, Mathf.Atan2(o.y - q.y, 0.8f), 0.95f, 0.05f, 0.75f - j * 0.12f), j % 2 != 0 ? "#2f7a45" : "#3f9150");
+                        g.Add(Primitives.Box, L(m.x, m.y, m.z, 0, -a, Mathf.Atan2(o.y - q.y, 0.8f), 0.95f, 0.05f, 0.75f - j * 0.12f), j % 2 != 0 ? "#2f7a45" : "#3f9150");
                         q = o;
                     }
                 }

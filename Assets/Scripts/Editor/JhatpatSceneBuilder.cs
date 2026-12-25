@@ -35,19 +35,24 @@ namespace Jhatpat.Editor
             // 4. Create saved URP VolumeProfile (Neutral Tonemapping + Bloom)
             Directory.CreateDirectory("Assets/Settings");
             const string profPath = "Assets/Settings/JhatpatVolumeProfile.asset";
-            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profPath);
-            if (profile == null)
-            {
-                profile = ScriptableObject.CreateInstance<VolumeProfile>();
-                AssetDatabase.CreateAsset(profile, profPath);
-            }
-            if (!profile.TryGet(out Tonemapping tm)) tm = profile.Add<Tonemapping>(true);
+            if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(profPath) != null)
+                AssetDatabase.DeleteAsset(profPath);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, profPath);
+
+            var tm = profile.Add<Tonemapping>(true);
             tm.mode.overrideState = true;
             tm.mode.value = TonemappingMode.Neutral;
-            if (!profile.TryGet(out Bloom bl)) bl = profile.Add<Bloom>(true);
+            AssetDatabase.AddObjectToAsset(tm, profile);
+
+            var bl = profile.Add<Bloom>(true);
             bl.threshold.overrideState = true; bl.threshold.value = 0.82f;
             bl.intensity.overrideState = true; bl.intensity.value = 0.42f;
             bl.scatter.overrideState = true;   bl.scatter.value = 0.55f;
+            AssetDatabase.AddObjectToAsset(bl, profile);
+
+            EditorUtility.SetDirty(tm);
+            EditorUtility.SetDirty(bl);
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
 

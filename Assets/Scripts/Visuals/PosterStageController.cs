@@ -272,6 +272,9 @@ namespace Jhatpat
         {
             const int W = 420, H = 200;
             var results = new Texture2D[6];
+            bool wasPosterActive = Root != null && Root.activeSelf;
+            if (Root != null) Root.SetActive(false);
+
             var stage = new GameObject("PortraitStage");
             stage.transform.position = new Vector3(0f, -1200f, 0f);
 
@@ -304,14 +307,16 @@ namespace Jhatpat
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
                 tex.Apply();
                 results[i] = tex;
-                Object.Destroy(hero);
+                hero.SetActive(false);
+                Object.DestroyImmediate(hero);
             }
 
             RenderTexture.active = prev;
             cam.targetTexture = null;
             rt.Release();
-            Object.Destroy(rt);
-            Object.Destroy(stage);
+            Object.DestroyImmediate(rt);
+            Object.DestroyImmediate(stage);
+            if (Root != null) Root.SetActive(wasPosterActive);
             return results;
         }
     }

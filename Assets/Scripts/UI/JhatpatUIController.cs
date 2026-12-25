@@ -343,38 +343,51 @@ namespace Jhatpat
             var navImg = navRt.gameObject.AddComponent<UnityEngine.UI.Image>();
             navImg.color = ColMenuInk;
             var navH = navRt.gameObject.AddComponent<HorizontalLayoutGroup>();
-            navH.spacing = 1f;
+            navH.spacing = 0f;
             navH.childControlWidth = true;
             navH.childControlHeight = true;
             navH.childForceExpandWidth = false;
+            navH.childForceExpandHeight = false;
             var navFitter = navRt.gameObject.AddComponent<ContentSizeFitter>();
             navFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             navFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
+            int navCount = 0;
             void AddNavBtn(string key, string label, Sprite icon)
             {
+                if (navCount++ > 0)
+                {
+                    var sep = CreateImage("Sep_" + key, navRt, new Color(1f, 1f, 1f, 0.2f));
+                    var sepLe = sep.gameObject.AddComponent<LayoutElement>();
+                    sepLe.preferredWidth = 1f; sepLe.preferredHeight = 48f;
+                }
                 var bg = CreateImage("Nav_" + key, navRt, ColMenuInk, null, true);
                 var le = bg.gameObject.AddComponent<LayoutElement>();
-                le.minHeight = 48f;
+                le.preferredHeight = 48f;
                 var h = bg.gameObject.AddComponent<HorizontalLayoutGroup>();
                 h.padding = new RectOffset(18, 18, 0, 0);
                 h.spacing = 9f;
                 h.childAlignment = TextAnchor.MiddleCenter;
                 h.childControlWidth = true;
-                h.childControlHeight = false;
+                h.childControlHeight = true;
+                h.childForceExpandWidth = false;
+                h.childForceExpandHeight = false;
 
                 var btn = bg.gameObject.AddComponent<UnityEngine.UI.Button>();
                 btn.targetGraphic = bg;
                 var cb = btn.colors;
-                cb.normalColor = ColMenuInk;
-                cb.highlightedColor = ColPink;
+                cb.normalColor = Color.white;
+                cb.highlightedColor = new Color(1.3f, 0.6f, 0.9f, 1f);
                 cb.pressedColor = ColPink;
                 btn.colors = cb;
                 btn.onClick.AddListener(() => OpenInfoDialog(key));
 
                 var ic = CreateImage("Icon", bg.transform, ColMenuCr, icon);
+                ic.preserveAspect = true;
+                ic.rectTransform.sizeDelta = new Vector2(22f, 22f);
                 var icLe = ic.gameObject.AddComponent<LayoutElement>();
                 icLe.preferredWidth = 22f; icLe.preferredHeight = 22f;
+                icLe.minWidth = 22f; icLe.minHeight = 22f;
 
                 var t = CreateText("Txt", bg.transform, label, 21f, ColMenuCr, bangers: true, italic: true, align: TextAlignmentOptions.Center);
                 var tLe = t.gameObject.AddComponent<LayoutElement>();
@@ -727,8 +740,7 @@ namespace Jhatpat
             var lt = CreateText("Lbl", r, label, 25f, ColMenuInk, bangers: true, italic: true);
             lt.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
-            var swOuter = CreateImage("SwBorder", r, ColMenuInk, _spCircle);
-            swOuter.type = UnityEngine.UI.Image.Type.Simple;
+            var swOuter = CreateImage("SwBorder", r, ColMenuInk);
             var sle = swOuter.gameObject.AddComponent<LayoutElement>();
             sle.preferredWidth = 84f; sle.preferredHeight = 40f;
 
@@ -1159,10 +1171,11 @@ namespace Jhatpat
             row.gameObject.AddComponent<LayoutElement>().preferredHeight = 44f;
             var hl = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             hl.spacing = 6f; hl.childAlignment = TextAnchor.MiddleCenter;
-            hl.childControlWidth = true; hl.childControlHeight = true;
+            hl.childControlWidth = true; hl.childControlHeight = true; hl.childForceExpandWidth = false;
 
             // Sound button
             var sBg = CreateImage("SoundBtn", row, ColInk, null, true);
+            sBg.gameObject.AddComponent<LayoutElement>().preferredWidth = 82f;
             _pSoundCg = sBg.gameObject.AddComponent<CanvasGroup>();
             sBg.gameObject.AddComponent<UnityEngine.UI.Button>().onClick.AddListener(() => _game.ToggleSound());
             _pSoundTxt = CreateText("Txt", sBg.transform, "Sound", 17f, Color.white, bangers: true, italic: true, align: TextAlignmentOptions.Center);
@@ -1170,20 +1183,23 @@ namespace Jhatpat
 
             // Camera button
             var cBg = CreateImage("CamBtn", row, ColInk, null, true);
+            cBg.gameObject.AddComponent<LayoutElement>().preferredWidth = 104f;
             cBg.gameObject.AddComponent<UnityEngine.UI.Button>().onClick.AddListener(() => _game.CycleCamera());
             var cHl = cBg.gameObject.AddComponent<HorizontalLayoutGroup>();
-            cHl.spacing = 6f; cHl.padding = new RectOffset(8, 8, 0, 0); cHl.childAlignment = TextAnchor.MiddleCenter;
+            cHl.spacing = 6f; cHl.padding = new RectOffset(10, 10, 0, 0); cHl.childAlignment = TextAnchor.MiddleCenter;
             cHl.childControlWidth = false; cHl.childControlHeight = false;
             var cIc = CreateImage("Ic", cBg.transform, Color.white, _spCamera);
+            cIc.preserveAspect = true;
             cIc.rectTransform.sizeDelta = new Vector2(18, 16);
             _pCamTxt = CreateText("Txt", cBg.transform, "Chase", 17f, Color.white, bangers: true, italic: true, align: TextAlignmentOptions.Center);
-            _pCamTxt.rectTransform.sizeDelta = new Vector2(52, 32);
+            _pCamTxt.rectTransform.sizeDelta = new Vector2(56, 32);
 
             // Restart button
             var rBg = CreateImage("RestartBtn", row, ColInk, null, true);
             rBg.gameObject.AddComponent<LayoutElement>().preferredWidth = 46f;
             rBg.gameObject.AddComponent<UnityEngine.UI.Button>().onClick.AddListener(() => _game.StartRace());
             var rIc = CreateImage("Ic", rBg.transform, Color.white, _spRestart);
+            rIc.preserveAspect = true;
             rIc.rectTransform.anchorMin = rIc.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             rIc.rectTransform.sizeDelta = new Vector2(20, 20);
 

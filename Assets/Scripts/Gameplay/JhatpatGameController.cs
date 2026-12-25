@@ -99,11 +99,9 @@ namespace Jhatpat
         private float _camX, _camYaw, _camHold;
         private Vector3 _boomPosWS;
 
-        // Input state (Keyboard + Touch + optional programmatic debug override)
+        // Input state (Keyboard + Touch)
         private bool _inUp, _inDn, _inL, _inR, _inSpace;
         private bool _touchL, _touchR, _touchDn, _touchSpace;
-        public bool DebugAutoGas;
-        public float DebugSteer;
 
         // URP Post-processing overrides
         private Bloom _bloom;
@@ -1116,9 +1114,8 @@ namespace Jhatpat
             if (_crash == null)
             {
                 bool dn = _inDn || _touchDn;
-                bool gas = _inUp || DebugAutoGas || (TouchMode && !dn);
+                bool gas = _inUp || (TouchMode && !dn);
                 float st = ((_inR || _touchR) ? 1f : 0f) - ((_inL || _touchL) ? 1f : 0f);
-                if (Mathf.Abs(DebugSteer) > 0.01f) st = Mathf.Clamp(DebugSteer, -1f, 1f);
 
                 float vm = _boost > 0f ? 39f : 28.5f;
                 float accel = dn ? -24f : (gas ? (Me.v < vm ? (_boost > 0f ? 22f : 11f * (1f - Me.v / (vm * 1.25f))) : -9f) : -5f);
