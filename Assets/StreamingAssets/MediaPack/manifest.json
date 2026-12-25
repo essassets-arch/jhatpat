@@ -1,0 +1,51 @@
+{
+  "packName": "Jhatpat Rush Original Audio & Dialogue Pack",
+  "version": "1.0.0",
+  "dialogues": [
+    { "id": "papa_ki_pari",    "title": "Papa ki Pari",        "category": "Powerup", "file": "dialogues/papa_ki_pari.wav",    "voice": "Kore",    "text": "Oye! Papa ki Pari aa gayi! Side hato, aaj koi brake nahi lagega!" },
+    { "id": "kesari_pichkari", "title": "Bolo Zabaan Kesari",  "category": "Powerup", "file": "dialogues/kesari_pichkari.wav", "voice": "Algenib", "text": "Bolo zabaan kesari... ekdum rangdaar pichkari! Seedha screen pe!" },
+    { "id": "sutli_bomb",      "title": "Sutli Bomb",          "category": "Powerup", "file": "dialogues/sutli_bomb.wav",      "voice": "Fenrir",  "text": "Ye le Sutli Bomb! Dhaam se fatega, ab bhaag ke dikha!" },
+    { "id": "filter_kaapi",    "title": "Filter Kaapi",        "category": "Powerup", "file": "dialogues/filter_kaapi.wav",    "voice": "Puck",    "text": "Ek kadak Filter Kaapi! Full meter rocket speed, macha!" },
+    { "id": "garam_chai",      "title": "Garam Chai",          "category": "Powerup", "file": "dialogues/garam_chai.wav",      "voice": "Fenrir",  "text": "Garam cutting chai! Pee le aur rocket ban ja bhai!" },
+    { "id": "baap_ka_belt",    "title": "Baap Ka Belt",        "category": "Powerup", "file": "dialogues/baap_ka_belt.wav",    "voice": "Charon",  "text": "Ruk tu! Aaj toh baap ka belt padega! Sudhar ja beta!" },
+    { "id": "hawai_chappal",   "title": "Hawai Chappal",       "category": "Powerup", "file": "dialogues/hawai_chappal.wav",   "voice": "Kore",    "text": "Oye hero! Udti hui hawai chappal aa rahi hai, bach ke rehna!" },
+    { "id": "nimbu_mirchi",    "title": "Nimbu Mirchi",        "category": "Powerup", "file": "dialogues/nimbu_mirchi.wav",    "voice": "Algenib", "text": "Nimbu mirchi lag gayi re! Ab ulta steering ghumao!" },
+    { "id": "diwali_rocket",   "title": "Diwali ki Rocket",    "category": "Powerup", "file": "dialogues/diwali_rocket.wav",   "voice": "Fenrir",  "text": "Happy Diwali bhai! Ye rocket seedha tere peeche aa raha hai!" },
+    { "id": "sutta_boost",     "title": "Turbo Dhuan Boost",   "category": "Powerup", "file": "dialogues/sutta_boost.wav",     "voice": "Puck",    "text": "Full turbo mode on! Dhuan udaate hue nikal gaye bhai!" },
+    { "id": "race_start",      "title": "Race Start",          "category": "Race",    "file": "dialogues/race_start.wav",      "voice": "Fenrir",  "text": "Bengaluru signal green ho gaya! Jhatpat bhaag, parcel utha!" },
+    { "id": "parcel_grab",     "title": "Parcel Grabbed",      "category": "Race",    "file": "dialogues/parcel_grab.wav",     "voice": "Puck",    "text": "Parcel haath mein aa gaya! Ab seedha delivery gate pe udao!" },
+    { "id": "parcel_snatch",   "title": "Parcel Snatched",     "category": "Race",    "file": "dialogues/parcel_snatch.wav",   "voice": "Aoede",   "text": "Arey thank you bhai! Parcel ab mera hai, tata bye bye!" },
+    { "id": "parcel_stolen",   "title": "Parcel Stolen",       "category": "Race",    "file": "dialogues/parcel_stolen.wav",   "voice": "Fenrir",  "text": "Oye chor! Mera parcel leke bhaag gaya! Pakdo isko!" },
+    { "id": "crash_1",         "title": "Crash - Arre Bhai",   "category": "Crash",   "file": "dialogues/crash_1.wav",         "voice": "Fenrir",  "text": "Arre bhai bhai bhai! Seedha zameen pe gir gaya yaar!" },
+    { "id": "crash_2",         "title": "Crash - Aiyyo",       "category": "Crash",   "file": "dialogues/crash_2.wav",         "voice": "Puck",    "text": "Aiyyo! Gaadi gayi re baba, dekhe bina chala raha tha kya!" },
+    { "id": "crash_3",         "title": "Crash - Silk Board",  "category": "Crash",   "file": "dialogues/crash_3.wav",         "voice": "Charon",  "text": "Oh teri! Silk Board ka traffic bhi isse better hai yaar!" },
+    { "id": "rival_down",      "title": "Rival Knocked Down",  "category": "Action",  "file": "dialogues/rival_down.wav",      "voice": "Aoede",   "text": "Haha! Ek aur banda gaya! Rasta bilkul saaf ho gaya!" },
+    { "id": "near_miss_cow",   "title": "Gau Mata Near Miss",  "category": "Action",  "file": "dialogues/near_miss_cow.wav",   "voice": "Puck",    "text": "Arre Gau Mata! Side do amma, delivery late ho rahi hai!" },
+    { "id": "final_stretch",   "title": "Final 500m Sprint",   "category": "Race",    "file": "dialogues/final_stretch.wav",   "voice": "Fenrir",  "text": "Bas pahunchne wale hain! Full throttle maar, five star rating pakki!" },
+    { "id": "race_win",        "title": "Victory Delivery",    "category": "Result",  "file": "dialogues/race_win.wav",        "voice": "Puck",    "text": "Jhatpat delivery! Five star rating aur full tip mil gayi bhai! Wah!" },
+    { "id": "race_lose",       "title": "Late Delivery",       "category": "Result",  "file": "dialogues/race_lose.wav",       "voice": "Charon",  "text": "Late ho gaye yaar! Customer ne order cancel kar diya, phir se laga!" }
+  ],
+  "music": [
+    { "id": "menu_bengaluru_funk",  "title": "Bengaluru Funk (Menu)",        "file": "music/menu_bengaluru_funk.wav",  "loop": true },
+    { "id": "race_neon_night",      "title": "Neon Night Race",              "file": "music/race_neon_night.wav",      "loop": true },
+    { "id": "race_sunny_dash",      "title": "Sunny Koramangala Dash",       "file": "music/race_sunny_dash.wav",      "loop": true },
+    { "id": "victory_dhol_bhangra", "title": "Victory Dhol Bhangra",         "file": "music/victory_dhol_bhangra.wav", "loop": false }
+  ],
+  "sfx": [
+    { "id": "countdown_beep",  "file": "sfx/countdown_beep.wav" },
+    { "id": "countdown_go",    "file": "sfx/countdown_go.wav" },
+    { "id": "horn_scooter",    "file": "sfx/horn_scooter.wav" },
+    { "id": "powerup_pickup",  "file": "sfx/powerup_pickup.wav" },
+    { "id": "pari_activate",   "file": "sfx/pari_activate.wav" },
+    { "id": "sutli_throw",     "file": "sfx/sutli_throw.wav" },
+    { "id": "sutli_explosion", "file": "sfx/sutli_explosion.wav" },
+    { "id": "kaapi_boost",     "file": "sfx/kaapi_boost.wav" },
+    { "id": "kesari_splat",    "file": "sfx/kesari_splat.wav" },
+    { "id": "chappal_slap",    "file": "sfx/chappal_slap.wav" },
+    { "id": "belt_whip",       "file": "sfx/belt_whip.wav" },
+    { "id": "crash_impact",    "file": "sfx/crash_impact.wav" },
+    { "id": "parcel_fanfare",  "file": "sfx/parcel_fanfare.wav" },
+    { "id": "win_fanfare",     "file": "sfx/win_fanfare.wav" },
+    { "id": "lose_wah",        "file": "sfx/lose_wah.wav" }
+  ]
+}

@@ -97,11 +97,13 @@ namespace Jhatpat.Editor
             // Game Root
             var rootGo = new GameObject("JhatpatGameRoot");
             var audioSynth = rootGo.AddComponent<JhatpatAudioSynth>();
+            var mediaPack = rootGo.AddComponent<JhatpatMediaPackLoader>();
             var uiCtrl = rootGo.AddComponent<JhatpatUIController>();
             var gameCtrl = rootGo.AddComponent<JhatpatGameController>();
             gameCtrl.MainCamera = cam;
             gameCtrl.GlobalVolume = vol;
             gameCtrl.AudioSynth = audioSynth;
+            gameCtrl.MediaPack = mediaPack;
             gameCtrl.UI = uiCtrl;
 
             Directory.CreateDirectory("Assets/Scenes");

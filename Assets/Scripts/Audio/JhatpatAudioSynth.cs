@@ -38,6 +38,7 @@ namespace Jhatpat
         private volatile bool _soundEnabled = true;
         private volatile bool _musicEnabled = true;
         private volatile bool _musicActive = false;
+        private volatile bool _musicSuppressed = false;
 
         // Engine DSP state
         private float _engTargetGain;
@@ -76,6 +77,7 @@ namespace Jhatpat
             _musicEnabled = enabled;
             _musicActive = playingNow;
         }
+        public void SetMusicSuppressed(bool suppressed) => _musicSuppressed = suppressed;
 
         public void SetEngine(float targetGain, float speedMetersPerSec)
         {
@@ -167,7 +169,7 @@ namespace Jhatpat
 
             for (int n = 0; n < data.Length; n += channels)
             {
-                if (_musicEnabled && _musicActive)
+                if (_musicEnabled && _musicActive && !_musicSuppressed)
                 {
                     _mAccum += dt;
                     if (_mAccum >= 0.122)

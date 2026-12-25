@@ -49,6 +49,7 @@ namespace Jhatpat
         private GameObject _menuRoot, _setupRoot, _hudRoot, _infoRoot, _pauseRoot, _resRoot;
 
         // Info dialog refs
+        private RectTransform _infoCardRect;
         private TMP_Text _infoTitle;
         private Transform _infoBodyParent;
 
@@ -397,6 +398,7 @@ namespace Jhatpat
             AddNavBtn("obj", "Objectives", _spFlag);
             AddNavBtn("pow", "Powerups", _spBolt);
             AddNavBtn("con", "Controls", _spGamepad);
+            AddNavBtn("dlg", "Dialogues", _spPlay);
 
             // Left-aligned hero stack
             var stack = CreateRect("HeroStack", rt);
@@ -707,7 +709,7 @@ namespace Jhatpat
 
             // Traffic & Music Switches
             (_swTrafBg, _swTrafKnob, _swTrafTxt) = MakeSwitchRow("Traffic", content, () => { _game.Setup.trafOn = !_game.Setup.trafOn; SyncSetupUI(); });
-            (_swMusicBg, _swMusicKnob, _swMusicTxt) = MakeSwitchRow("Music", content, () => { _game.Setup.musicOn = !_game.Setup.musicOn; SyncSetupUI(); });
+            (_swMusicBg, _swMusicKnob, _swMusicTxt) = MakeSwitchRow("Music", content, () => { _game.Setup.musicOn = !_game.Setup.musicOn; SyncSetupUI(); _game.OnMusicPrefChanged(); });
 
             // Spacer + Start race CTA
             var spacer = CreateRect("Spacer", content);
@@ -1063,6 +1065,7 @@ namespace Jhatpat
             _infoRoot = scrim.gameObject;
 
             var card = CreateCreamCard("InfoCard", scrim.transform, 440f);
+            _infoCardRect = (RectTransform)card.transform;
             _infoTitle = CreateText("Title", card.transform, "Objectives", 34f, ColInk, bangers: true, italic: true, align: TextAlignmentOptions.Center);
             _infoTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
 
@@ -1078,8 +1081,123 @@ namespace Jhatpat
         public void OpenInfoDialog(string key)
         {
             for (int i = _infoBodyParent.childCount - 1; i >= 0; i--) Destroy(_infoBodyParent.GetChild(i).gameObject);
+            if (_infoCardRect != null)
+                _infoCardRect.sizeDelta = new Vector2(key == "dlg" ? 560f : 440f, _infoCardRect.sizeDelta.y);
 
-            if (key == "obj")
+            if (key == "dlg")
+            {
+                _infoTitle.text = "Dialogues";
+                var entries = _game.MediaPack != null ? _game.MediaPack.Dialogues : Array.Empty<MediaDialogueEntry>();
+                var subTxt = CreateText("DlgSub", _infoBodyParent,
+                    entries.Count > 0
+                        ? $"Tap Play to preview all {entries.Count} rider & powerup voices."
+                        : "Loading rider voices...",
+                    14f, ColMuted, align: TextAlignmentOptions.Center);
+                subTxt.gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
+
+                // Proper uGUI ScrollView hierarchy: ScrollView -> Viewport (Image + RectMask2D) -> Content (VerticalLayoutGroup + ContentSizeFitter)
+                var svRt = CreateRect("DialoguesScroll", _infoBodyParent);
+                svRt.gameObject.AddComponent<LayoutElement>().preferredHeight = 360f;
+                var scroll = svRt.gameObject.AddComponent<ScrollRect>();
+                scroll.horizontal = false;
+                scroll.vertical = true;
+                scroll.movementType = ScrollRect.MovementType.Clamped;
+                scroll.scrollSensitivity = 32f;
+
+                var vpImg = CreateImage("Viewport", svRt, new Color(0f, 0f, 0f, 0.04f), null, true);
+                Stretch(vpImg.rectTransform, 0, 0, 12, 0);
+                vpImg.gameObject.AddComponent<RectMask2D>();
+                scroll.viewport = vpImg.rectTransform;
+
+                // Subtle vertical Scrollbar (BottomToTop per Unity ScrollRect docs)
+                var sbBg = CreateImage("Scrollbar", svRt, new Color(0.11f, 0.04f, 0.2f, 0.14f), null, true);
+                sbBg.rectTransform.anchorMin = new Vector2(1f, 0f);
+                sbBg.rectTransform.anchorMax = new Vector2(1f, 1f);
+                sbBg.rectTransform.pivot = new Vector2(1f, 0.5f);
+                sbBg.rectTransform.offsetMin = new Vector2(-8f, 0f);
+                sbBg.rectTransform.offsetMax = Vector2.zero;
+
+                var slideArea = CreateRect("SlidingArea", sbBg.transform);
+                Stretch(slideArea, 0, 0, 0, 0);
+                var handleImg = CreateImage("Handle", slideArea, new Color(0.11f, 0.04f, 0.2f, 0.65f), null, true);
+                Stretch(handleImg.rectTransform);
+
+                var sb = sbBg.gameObject.AddComponent<UnityEngine.UI.Scrollbar>();
+                sb.direction = UnityEngine.UI.Scrollbar.Direction.BottomToTop;
+                sb.handleRect = handleImg.rectTransform;
+                sb.targetGraphic = handleImg;
+                scroll.verticalScrollbar = sb;
+                scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+
+                var content = CreateRect("Content", vpImg.transform);
+                content.anchorMin = new Vector2(0f, 1f);
+                content.anchorMax = new Vector2(1f, 1f);
+                content.pivot = new Vector2(0.5f, 1f);
+                content.anchoredPosition = Vector2.zero;
+                content.sizeDelta = Vector2.zero;
+                var cvl = content.gameObject.AddComponent<VerticalLayoutGroup>();
+                cvl.padding = new RectOffset(6, 6, 6, 6);
+                cvl.spacing = 6f;
+                cvl.childControlWidth = true;
+                cvl.childControlHeight = true;
+                cvl.childForceExpandWidth = true;
+                cvl.childForceExpandHeight = false;
+                var csf = content.gameObject.AddComponent<ContentSizeFitter>();
+                csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                scroll.content = content;
+
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var e = entries[i];
+                    string clipId = e.id;
+
+                    var rowBg = CreateImage("DlgRow_" + clipId, content, new Color(1f, 0.99f, 0.95f, 1f), null, false);
+                    rowBg.gameObject.AddComponent<LayoutElement>().preferredHeight = 58f;
+                    var rhl = rowBg.gameObject.AddComponent<HorizontalLayoutGroup>();
+                    rhl.padding = new RectOffset(10, 10, 6, 6);
+                    rhl.spacing = 10f;
+                    rhl.childAlignment = TextAnchor.MiddleCenter;
+                    rhl.childControlWidth = true;
+                    rhl.childControlHeight = true;
+                    rhl.childForceExpandWidth = false;
+                    rhl.childForceExpandHeight = false;
+
+                    var textCol = CreateRect("TextCol", rowBg.transform);
+                    var tcLe = textCol.gameObject.AddComponent<LayoutElement>();
+                    tcLe.flexibleWidth = 1f;
+                    tcLe.preferredHeight = 46f;
+                    var tvl = textCol.gameObject.AddComponent<VerticalLayoutGroup>();
+                    tvl.spacing = 2f;
+                    tvl.childControlWidth = true;
+                    tvl.childControlHeight = true;
+                    tvl.childForceExpandWidth = true;
+                    tvl.childForceExpandHeight = false;
+
+                    var titleLine = CreateText("Title", textCol, $"<b>{e.title}</b>  <size=12><color=#8a3a5e>{e.category}</color></size>", 15f, ColInk);
+                    titleLine.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+                    var quoteLine = CreateText("Quote", textCol, e.text, 12.5f, ColMuted);
+                    quoteLine.gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
+
+                    var playBg = CreateImage("PlayBtn", rowBg.transform, ColPink, null, true);
+                    var pLe = playBg.gameObject.AddComponent<LayoutElement>();
+                    pLe.preferredWidth = 76f;
+                    pLe.preferredHeight = 36f;
+                    var playBtn = playBg.gameObject.AddComponent<UnityEngine.UI.Button>();
+                    playBtn.targetGraphic = playBg;
+                    var cb = playBtn.colors;
+                    cb.normalColor = Color.white;
+                    cb.highlightedColor = new Color(1.1f, 1.1f, 1.1f, 1f);
+                    cb.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
+                    playBtn.colors = cb;
+                    playBtn.onClick.AddListener(() => _game.MediaPack?.PlayDialogue(clipId, true));
+
+                    var pTxt = CreateText("Txt", playBg.transform, "Play", 18f, Color.white, bangers: true, italic: true, align: TextAlignmentOptions.Center);
+                    Stretch(pTxt.rectTransform);
+                }
+
+                scroll.verticalNormalizedPosition = 1f;
+            }
+            else if (key == "obj")
             {
                 _infoTitle.text = "Objectives";
                 (string h, string d)[] items = {
@@ -1148,6 +1266,7 @@ namespace Jhatpat
 
         public void CloseInfoDialog()
         {
+            _game?.MediaPack?.StopDialogue();
             if (_infoRoot != null) _infoRoot.SetActive(false);
         }
 

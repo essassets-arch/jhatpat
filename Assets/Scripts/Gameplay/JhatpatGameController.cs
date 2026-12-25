@@ -19,6 +19,7 @@ namespace Jhatpat
         public Camera MainCamera;
         public Volume GlobalVolume;
         public JhatpatAudioSynth AudioSynth;
+        public JhatpatMediaPackLoader MediaPack;
         public JhatpatUIController UI;
 
         // Core subsystems
@@ -91,6 +92,8 @@ namespace Jhatpat
         private float _hudT;
         private float _fps = 60f;
         private bool _win;
+        private bool _finalStretchSpoken;
+        private int _banterIdx;
         private BombState _bomb;
         private CrashState _crash;
 
@@ -151,10 +154,14 @@ namespace Jhatpat
 
             TouchMode = Application.isMobilePlatform || Touchscreen.current != null && Keyboard.current == null;
 
+            if (AudioSynth == null) AudioSynth = GetComponent<JhatpatAudioSynth>() ?? gameObject.AddComponent<JhatpatAudioSynth>();
+            if (MediaPack == null) MediaPack = GetComponent<JhatpatMediaPackLoader>() ?? gameObject.AddComponent<JhatpatMediaPackLoader>();
+
             if (UI == null) UI = GetComponent<JhatpatUIController>() ?? gameObject.AddComponent<JhatpatUIController>();
             UI.BuildAndBind(this);
 
-            if (AudioSynth == null) AudioSynth = GetComponent<JhatpatAudioSynth>() ?? gameObject.AddComponent<JhatpatAudioSynth>();
+            MediaPack.SetSound(SoundOn);
+            MediaPack.SetMusicEnabled(Setup.musicOn);
 
             ApplySetup();
             ResetRace();
@@ -481,6 +488,7 @@ namespace Jhatpat
             for (int i = 0; i < _cows.Length; i++)
             {
                 _cows[i].hit = 0f;
+                _cows[i].near = false;
                 _cows[i].s = _cows[i].s0;
                 _cows[i].x = _cows[i].x0;
             }
@@ -488,6 +496,7 @@ namespace Jhatpat
 
             CurrentItem = null;
             _ghost = _boost = _inv = _stealCd = Elapsed = _shake = _boomV = 0f;
+            _finalStretchSpoken = false;
             Crashes = 0;
             Carrier = null;
             Claimed = false;
@@ -557,6 +566,9 @@ namespace Jhatpat
             Poster.PosterCam.enabled = true;
             AudioSynth.SetEngine(0f, 0f);
             AudioSynth.SetMusic(Setup.musicOn, false);
+            MediaPack?.StopDialogue();
+            MediaPack?.SetMusicEnabled(Setup.musicOn);
+            MediaPack?.PlayMusic("menu_bengaluru_funk", true);
             UI.ShowMenu();
         }
 
@@ -602,12 +614,23 @@ namespace Jhatpat
             UI.SetInfoVisible(false);
             ShowTopBanner(title, sub, null, 99f);
             AudioSynth.SetMusic(Setup.musicOn, true);
+            MediaPack?.StopDialogue();
+            MediaPack?.SetMusicEnabled(Setup.musicOn);
+            MediaPack?.PlayMusic(Setup.day != 0 ? "race_sunny_dash" : "race_neon_night", true);
+        }
+
+        public void OnMusicPrefChanged()
+        {
+            MediaPack?.SetMusicEnabled(Setup.musicOn);
+            if (Setup.musicOn && (Mode == GameModeState.Menu || Mode == GameModeState.Setup))
+                MediaPack?.PlayMusic("menu_bengaluru_funk", true);
         }
 
         public void SetPause(bool pause)
         {
             Paused = pause;
             UI?.ShowPause(pause);
+            MediaPack?.SetPaused(pause);
             if (pause)
             {
                 _inSpace = _touchSpace = false;
@@ -626,6 +649,7 @@ namespace Jhatpat
         {
             SoundOn = !SoundOn;
             AudioSynth.SetSound(SoundOn);
+            MediaPack?.SetSound(SoundOn);
             UI?.RefreshPauseLabels();
         }
 
@@ -657,7 +681,8 @@ namespace Jhatpat
 
         public void HonkHorn()
         {
-            AudioSynth.PlayHorn();
+            if (MediaPack == null || !MediaPack.PlaySfx("horn_scooter", 0.9f))
+                AudioSynth.PlayHorn();
         }
 
         public void SetTouchInput(string control, bool down)
@@ -705,8 +730,27 @@ namespace Jhatpat
 
             ShowTopBanner(def.Name, TouchMode ? def.DescTouch : def.DescDesktop, kind, 3.2f);
             UI?.SetPowerupSlot(kind, 1f);
-            float[] notes = { 660f, 880f, 1320f };
-            for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.12f, "triangle", 0.12f, notes[i], i * 0.06f);
+            if (MediaPack == null || !MediaPack.PlaySfx("powerup_pickup", 0.9f))
+            {
+                float[] notes = { 660f, 880f, 1320f };
+                for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.12f, "triangle", 0.12f, notes[i], i * 0.06f);
+            }
+            if (MediaPack != null)
+            {
+                if (kind == PowerupKind.Wings)
+                {
+                    MediaPack.PlaySfx("pari_activate", 0.85f);
+                    MediaPack.PlayDialogue("papa_ki_pari", true);
+                }
+                else if (kind == PowerupKind.Bomb)
+                {
+                    MediaPack.PlayDialogue(UnityEngine.Random.value < 0.7f ? "sutli_bomb" : "diwali_rocket", true);
+                }
+                else if (kind == PowerupKind.Kaapi)
+                {
+                    MediaPack.PlayDialogue(UnityEngine.Random.value < 0.65f ? "filter_kaapi" : "garam_chai", true);
+                }
+            }
         }
 
         private void DropItem()
@@ -725,8 +769,12 @@ namespace Jhatpat
             {
                 _boost = 3.2f;
                 DropItem();
-                AudioSynth.PlayNoise(0.7f, 1400f, 0.2f);
-                AudioSynth.PlayTone(200f, 0.6f, "sawtooth", 0.08f, 700f);
+                if (MediaPack == null || !MediaPack.PlaySfx("kaapi_boost", 1f))
+                {
+                    AudioSynth.PlayNoise(0.7f, 1400f, 0.2f);
+                    AudioSynth.PlayTone(200f, 0.6f, "sawtooth", 0.08f, 700f);
+                }
+                MediaPack?.PlayDialogue("sutta_boost", false);
             }
             else if (CurrentItem.Kind == PowerupKind.Bomb)
             {
@@ -754,7 +802,8 @@ namespace Jhatpat
                 By = r
             };
             _bombObj.SetActive(true);
-            AudioSynth.PlayTone(500f, 0.2f, "sine", 0.12f, 900f);
+            if (MediaPack == null || !MediaPack.PlaySfx("sutli_throw", 0.95f))
+                AudioSynth.PlayTone(500f, 0.2f, "sine", 0.12f, 900f);
         }
 
         private void ExplodeBomb(BombState b)
@@ -767,8 +816,11 @@ namespace Jhatpat
             _boomV = 1f;
             Shader.SetGlobalVector("_JhatpatBoom", new Vector4(b.x, b.s, 1f, 0f));
             _shake = Mathf.Max(_shake, Mathf.Clamp01(1.3f - Mathf.Abs(b.s - Me.s) / 60f));
-            AudioSynth.PlayNoise(0.8f, 420f, 0.6f);
-            AudioSynth.PlayTone(110f, 0.5f, "sine", 0.4f, 32f);
+            if (MediaPack == null || !MediaPack.PlaySfx("sutli_explosion", 1f))
+            {
+                AudioSynth.PlayNoise(0.8f, 420f, 0.6f);
+                AudioSynth.PlayTone(110f, 0.5f, "sine", 0.4f, 32f);
+            }
 
             foreach (var r in Riders)
             {
@@ -800,6 +852,7 @@ namespace Jhatpat
 
         private void SetCarrier(RiderState r, string customHow = null)
         {
+            bool wasMe = Carrier == Me;
             Carrier = r;
             _stealCd = 2.5f;
             if (r == Me)
@@ -808,13 +861,18 @@ namespace Jhatpat
                     ? "Hold on to it as long as you can"
                     : $"Ride to {JhatpatConfig.Routes[Setup.route].Dest} and don't get bumped";
                 ShowTopBanner(customHow ?? "You have the parcel!", sub, null, 3f);
-                float[] notes = { 523f, 659f, 784f, 1046f };
-                for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.18f, "square", 0.09f, notes[i], i * 0.09f);
+                if (MediaPack == null || !MediaPack.PlaySfx("parcel_fanfare", 0.95f))
+                {
+                    float[] notes = { 523f, 659f, 784f, 1046f };
+                    for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.18f, "square", 0.09f, notes[i], i * 0.09f);
+                }
+                MediaPack?.PlayDialogue(customHow != null ? "parcel_snatch" : "parcel_grab", true);
             }
             else if (r != null)
             {
                 ShowTopBanner($"{r.Name} has the parcel", $"Ride up beside {r.Name} or throw a bomb to snatch it", null, 3.4f);
                 AudioSynth.PlayTone(300f, 0.3f, "square", 0.09f, 160f);
+                if (wasMe) MediaPack?.PlayDialogue("parcel_stolen", true);
             }
         }
 
@@ -837,7 +895,18 @@ namespace Jhatpat
             r.down = 2.6f;
             r.fall = new FallState { t = 0f, y = 1f, vy = 6f, sp = r.v };
             Particles.Puff(Route.Pos(r.s, r.x, 1f), 14, new[] { "#ffe7b0", "#c8b0e0" }, 7f, 0.4f, 0.6f);
-            if (by == Me) ShowShout(r.Name + " is down!");
+            if (by == Me)
+            {
+                ShowShout(r.Name + " is down!");
+                if (MediaPack != null)
+                {
+                    string[] banter = { "kesari_pichkari", "baap_ka_belt", "hawai_chappal", "nimbu_mirchi", "rival_down" };
+                    string[] banterSfx = { "kesari_splat", "belt_whip", "chappal_slap", null, null };
+                    int pick = _banterIdx++ % banter.Length;
+                    if (!string.IsNullOrEmpty(banterSfx[pick])) MediaPack.PlaySfx(banterSfx[pick], 0.9f);
+                    MediaPack.PlayDialogue(banter[pick], true);
+                }
+            }
             if (Carrier == r)
             {
                 if (by == Me && Mathf.Abs(r.s - Me.s) < 70f)
@@ -864,9 +933,14 @@ namespace Jhatpat
             };
             ShowShout(msg ?? JhatpatConfig.Shouts[UnityEngine.Random.Range(0, JhatpatConfig.Shouts.Length)], 2f);
             _shake = 1f;
-            AudioSynth.PlayNoise(0.5f, 900f, 0.55f);
-            AudioSynth.PlayNoise(0.25f, 3500f, 0.25f, 0.05f);
-            AudioSynth.PlayTone(160f, 0.35f, "sawtooth", 0.2f, 45f);
+            if (MediaPack == null || !MediaPack.PlaySfx("crash_impact", 1f))
+            {
+                AudioSynth.PlayNoise(0.5f, 900f, 0.55f);
+                AudioSynth.PlayNoise(0.25f, 3500f, 0.25f, 0.05f);
+                AudioSynth.PlayTone(160f, 0.35f, "sawtooth", 0.2f, 45f);
+            }
+            string[] crashLines = { "crash_1", "crash_2", "crash_3" };
+            MediaPack?.PlayDialogue(crashLines[UnityEngine.Random.Range(0, crashLines.Length)], true);
             Particles.Puff(Route.Pos(Me.s, Me.x, 0.8f), 40, new[] { "#ffe7b0", "#ffb04a", "#cbb8e8" }, 10f, 0.4f, 0.7f);
             if (hitVehicle != null && hitVehicle.Kind != "cow") TossVehicle(hitVehicle, 2.2f);
             if (CurrentItem != null && CurrentItem.Kind != PowerupKind.Wings) DropItem();
@@ -935,6 +1009,7 @@ namespace Jhatpat
 
         private void Update()
         {
+            if (Riders == null || Poster == null) return;
             PollInput();
 
             float raw = Time.unscaledDeltaTime;
@@ -943,6 +1018,7 @@ namespace Jhatpat
 
             _time += dt;
             Shader.SetGlobalFloat("_JhatpatTime", _time % 1000f);
+            AudioSynth?.SetMusicSuppressed(MediaPack != null && MediaPack.IsPlayingMusic);
 
             if (Paused) return;
 
@@ -958,7 +1034,11 @@ namespace Jhatpat
                 int prev = Mathf.FloorToInt(_cd);
                 _cd -= dt;
                 int now = Mathf.FloorToInt(_cd);
-                if (now != prev && now > 0) AudioSynth.PlayTone(440f, 0.15f, "square", 0.12f);
+                if (now != prev && now > 0)
+                {
+                    if (MediaPack == null || !MediaPack.PlaySfx("countdown_beep", 0.9f))
+                        AudioSynth.PlayTone(440f, 0.15f, "square", 0.12f);
+                }
                 UI.SetCountdown(now > 0 ? now.ToString() : "GO!");
                 if (_cd <= 1f)
                 {
@@ -966,7 +1046,9 @@ namespace Jhatpat
                     _topT = 0f;
                     UI.HideTopMessage();
                     UI.SetInfoVisible(true);
-                    AudioSynth.PlayTone(880f, 0.4f, "square", 0.14f);
+                    if (MediaPack == null || !MediaPack.PlaySfx("countdown_go", 1f))
+                        AudioSynth.PlayTone(880f, 0.4f, "square", 0.14f);
+                    MediaPack?.PlayDialogue("race_start", true);
                 }
             }
             else if (Mode == GameModeState.Race)
@@ -1210,9 +1292,28 @@ namespace Jhatpat
                     if (!o.near && Mathf.Abs(d) < 2f && Mathf.Abs(o.x - Me.x) < o.w * 0.5f + 1.3f && Me.v > 20f && _ghost <= 0f && o.hit <= 0f)
                     {
                         o.near = true;
-                        if (UnityEngine.Random.value < 0.6f) AudioSynth.PlayHorn();
+                        if (UnityEngine.Random.value < 0.6f) HonkHorn();
                     }
                     if (Mathf.Abs(d) > 30f) o.near = false;
+                }
+
+                // Near-miss cow reaction
+                foreach (var c in _cows)
+                {
+                    float d = c.s - Me.s;
+                    if (!c.near && Mathf.Abs(d) < 6f && Mathf.Abs(c.x - Me.x) < 3.6f && Me.v > 12f)
+                    {
+                        c.near = true;
+                        MediaPack?.PlayDialogue("near_miss_cow", false);
+                    }
+                    if (Mathf.Abs(d) > 40f) c.near = false;
+                }
+
+                // Final 500m sprint encouragement
+                if (!Setup.keep && !_finalStretchSpoken && Carrier == Me && (GoalS - Me.s) <= 500f && (GoalS - Me.s) > 100f)
+                {
+                    _finalStretchSpoken = true;
+                    MediaPack?.PlayDialogue("final_stretch", false);
                 }
 
                 // Rider bumps
@@ -1400,14 +1501,22 @@ namespace Jhatpat
             _endT = 0f;
             if (won)
             {
-                float[] notes = { 523f, 659f, 784f, 1046f, 1318f };
-                for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.3f, "square", 0.1f, notes[i], i * 0.12f);
+                MediaPack?.PlayMusic("victory_dhol_bhangra", false);
+                if (MediaPack == null || !MediaPack.PlaySfx("win_fanfare", 0.95f))
+                {
+                    float[] notes = { 523f, 659f, 784f, 1046f, 1318f };
+                    for (int i = 0; i < notes.Length; i++) AudioSynth.PlayTone(notes[i], 0.3f, "square", 0.1f, notes[i], i * 0.12f);
+                }
+                MediaPack?.PlayDialogue("race_win", true);
                 for (int i = 0; i < 5; i++)
                     Particles.Puff(Route.Pos(GoalS + i * 4f, (i - 2) * 4f, 4f), 30, new[] { "#ffd21f", "#ff5ac0", "#4affc0", "#8b7bff" }, 12f, 0.4f, 1.8f);
             }
             else
             {
-                AudioSynth.PlayTone(300f, 0.8f, "sawtooth", 0.12f, 90f);
+                MediaPack?.StopMusic();
+                if (MediaPack == null || !MediaPack.PlaySfx("lose_wah", 0.95f))
+                    AudioSynth.PlayTone(300f, 0.8f, "sawtooth", 0.12f, 90f);
+                MediaPack?.PlayDialogue("race_lose", true);
             }
             UI.SetInfoVisible(false);
             UI.SetPowerupSlot(PowerupKind.None, 0f);

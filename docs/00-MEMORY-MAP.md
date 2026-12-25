@@ -12,7 +12,8 @@
 - `Assets/Scripts/World/` — `RouteSystem.cs`, `MeshBuilder.cs`, `VehicleMeshFactory.cs`, `CityChunkStreamer.cs`
 - `Assets/Scripts/Visuals/` — `PosterStageController.cs`, `ParticlePool.cs`, `MinimapRenderer.cs`, `RoutePreviewRenderer.cs`
 - `Assets/Scripts/Gameplay/` — `JhatpatGameController.cs`, `ActorState.cs`
-- `Assets/Scripts/Audio/` — `JhatpatAudioSynth.cs`
+- `Assets/Scripts/Audio/` — `JhatpatAudioSynth.cs` (real-time scooter engine + fallback synth), `JhatpatMediaPackLoader.cs` (runtime StreamingAssets WAV loader + music ducking + dialogue/SFX playback)
+- `Assets/StreamingAssets/MediaPack/` — Complete original audio pack in one folder: `dialogues/` (22 Hindi/Hinglish parody WAVs), `music/` (4 stereo WAV tracks), `sfx/` (15 studio SFX WAVs), `manifest.json`, `README.txt`
 - `Assets/Scripts/UI/` — `JhatpatUIController.cs`, `SkewGraphic.cs`, `TouchHoldButton.cs`
 - `Assets/Scripts/Editor/` — `JhatpatSceneBuilder.cs` (sets up TMP fonts, URP Volume, Scene hierarchy, BuildSettings)
 
